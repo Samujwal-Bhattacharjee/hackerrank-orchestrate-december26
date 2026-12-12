@@ -1,0 +1,487 @@
+"""End-to-end bounded agent planner uniting LLM tool retrieval, math, optimizer, and verifier."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import asdict
+from typing import Any, Optional
+
+from pydantic import BaseModel, Field
+
+from agent.allocation_optimizer import CandidatePlacement, evaluate_candidates, optimize_allocations
+from agent.constraint_extractor import (
+    ConstraintExtractor,
+    ExtractedConstraints,
+    compute_test_feasibility,
+)
+from agent.reasoning import CaseToolbelt, LLMClient, TOOL_SCHEMAS, load_system_prompt
+from agent.verifier import VerificationReport, verify_case_plan
+from config import OUTPUT_COLUMNS
+from data.cutoff_engine import (
+    resolve_ad_limits_at_cutoff,
+    resolve_latest_outcome_snapshots,
+    resolve_latest_secondary_snapshots,
+)
+from data.metrics import compute_ad_scope_metrics, compute_rate_pct, compute_cost_per_outcome, evaluate_limit
+from data.repository import DatasetRepository, MarketingRequest
+from multimodal.media_inspector import MediaInspector
+
+
+class CreativeRecommendationItem(BaseModel):
+    ad_variant_id: Optional[str] = None
+    element: str
+    proposed_change: str
+    reference: Optional[str] = None
+    reason: Optional[str] = None
+    source_id: Optional[str] = None
+
+
+class ComparisonItem(BaseModel):
+    status: str  # "analyzed" | "proposed"
+    comparison_id: Optional[str] = None
+    arms: list[str]
+    varied: list[str]
+    held_fixed: list[str]
+    finding: Optional[str] = None
+    decision_rule: Optional[str] = None
+    estimated_cost_usd: Optional[float] = None
+    available_for_test_usd: Optional[float] = None
+    fits_budget: Optional[bool] = None
+    fits_deadline: Optional[bool] = None
+
+
+class EvidenceRefItem(BaseModel):
+    source_id: str
+    detail: str
+
+
+class AgentSynthesisOutput(BaseModel):
+    """Structured narrative, creative, comparison, and citation output from the LLM agent."""
+
+    blocked_pairs: list[list[str]] = Field(
+        default_factory=list,
+        description="Optional list of [ad_id, scope_id] pairs that must be excluded due to market/language/creative mismatch.",
+    )
+    creative_recommendations: list[CreativeRecommendationItem] = Field(default_factory=list)
+    comparisons: list[ComparisonItem] = Field(default_factory=list)
+    evidence_refs: list[EvidenceRefItem] = Field(default_factory=list)
+    rationale: str
+
+
+def build_pooled_ab_comparisons(
+    ab_test_rows: list[dict[str, Any]],
+    deliveries_by_id: dict[str, dict[str, Any]],
+    outcome_snaps: dict[tuple[str, str], dict[str, Any]],
+    secondary_snaps: dict[tuple[str, str], dict[str, Any]],
+    request: MarketingRequest,
+) -> list[dict[str, Any]]:
+    """
+    Pool multi-delivery A/B test arms strictly from cutoff-visible records.
+    Never averages percentages across deliveries.
+    """
+    by_comp: dict[str, list[dict[str, Any]]] = {}
+    for row in ab_test_rows:
+        by_comp.setdefault(row["comparison_id"], []).append(row)
+
+    summaries: list[dict[str, Any]] = []
+    for comp_id, rows in sorted(by_comp.items()):
+        arms_data: dict[str, list[dict[str, Any]]] = {}
+        for r in rows:
+            arms_data.setdefault(r["arm_id"], []).append(r)
+
+        arm_summaries = []
+        for arm_id, arm_rows in sorted(arms_data.items()):
+            deliv_ids = [r["delivery_id"] for r in arm_rows]
+            arm_delivs = [deliveries_by_id[did] for did in deliv_ids if did in deliveries_by_id]
+            spend = round(sum(float(d["spend_usd"]) for d in arm_delivs), 2)
+            out_vals = []
+            out_pending = False
+            for did in deliv_ids:
+                snap = outcome_snaps.get((did, request.success_event))
+                if snap is None or snap["count"] is None:
+                    out_pending = True
+                else:
+                    out_vals.append(int(snap["count"]))
+            outcomes = None if out_pending else sum(out_vals)
+            cpo = compute_cost_per_outcome(spend, outcomes) if outcomes is not None else None
+
+            sec_nums = []
+            sec_dens = []
+            sec_pending = False
+            for did in deliv_ids:
+                ss = secondary_snaps.get((did, request.secondary_metric))
+                if ss is None or ss["numerator"] is None:
+                    sec_pending = True
+                else:
+                    sec_nums.append(int(ss["numerator"]))
+                    sec_dens.append(int(ss["denominator"]))
+            sec_num = None if sec_pending else sum(sec_nums)
+            sec_den = sum(sec_dens) if sec_dens else None
+            sec_rate = compute_rate_pct(sec_num, sec_den) if not sec_pending else None
+            meets = evaluate_limit(sec_rate, request.secondary_operator, request.secondary_limit_pct)
+
+            arm_summaries.append(
+                {
+                    "arm_id": arm_id,
+                    "ad_ids": sorted({d["ad_id"] for d in arm_delivs}),
+                    "scope_ids": sorted({d["scope_id"] for d in arm_delivs}),
+                    "delivery_ids": deliv_ids,
+                    "spend_usd": spend,
+                    "qualifying_outcomes": outcomes,
+                    "cost_per_outcome_usd": cpo,
+                    "secondary_numerator": sec_num,
+                    "secondary_denominator": sec_den,
+                    "secondary_rate_pct": sec_rate,
+                    "meets_secondary_limit": meets,
+                    "assignment_method": arm_rows[0]["assignment_method"],
+                    "changed_element": arm_rows[0]["changed_element"],
+                    "held_fixed": arm_rows[0]["held_fixed"],
+                }
+            )
+        summaries.append({"comparison_id": comp_id, "arms": arm_summaries})
+    return summaries
+
+
+class CampaignAgentPlanner:
+    """Orchestrates tool-based LLM reasoning, math, optimization, and verification."""
+
+    def __init__(
+        self,
+        repo: DatasetRepository,
+        llm_client: LLMClient,
+        media_inspector: MediaInspector,
+    ) -> None:
+        self.repo = repo
+        self.llm = llm_client
+        self.media_inspector = media_inspector
+        self.extractor = ConstraintExtractor(llm_client)
+        self.system_prompt = load_system_prompt()
+
+    def solve_case(self, request: MarketingRequest) -> dict[str, Any]:
+        """Run the full bounded agent pipeline for a single MarketingRequest."""
+        toolbelt = CaseToolbelt(request, self.repo, self.media_inspector)
+
+        # 1. Retrieve baseline case records through the cutoff-enforced toolbelt
+        brief = toolbelt.get_campaign_brief()
+        scopes_res = toolbelt.get_case_scopes(include_peer=True)
+        perf_res = toolbelt.get_ad_performance(include_peer=True)
+        out_res = toolbelt.get_outcome_reports(include_peer=True)
+        sec_res = toolbelt.get_secondary_reports(include_all_metrics=False)
+        limits_res = toolbelt.get_ad_limits()
+        ab_res = toolbelt.get_ab_tests()
+
+        scopes = scopes_res["client_scopes"]
+        ads = perf_res["ads"] + perf_res.get("peer_ads", [])
+        deliveries = perf_res["deliveries"]
+        deliv_by_id = {d["delivery_id"]: d for d in deliveries}
+
+        # Reconstruct cutoff-safe dicts keyed for deterministic math
+        raw_out = self.repo.get_raw_outcome_reports([d["delivery_id"] for d in deliveries])
+        out_snaps, _ = resolve_latest_outcome_snapshots(raw_out, request.as_of)
+        raw_sec = self.repo.get_raw_secondary_reports([d["delivery_id"] for d in deliveries])
+        sec_snaps, _ = resolve_latest_secondary_snapshots(
+            raw_sec, request.as_of, metric_name=request.secondary_metric
+        )
+        raw_limits = self.repo.get_raw_ad_limits([s["scope_id"] for s in scopes])
+        resolved_limits, _ = resolve_ad_limits_at_cutoff(
+            raw_limits, request.as_of, request.decision_deadline
+        )
+
+        # 2. Extract natural-language business rules, variant economics, crops, and test specs via LLM
+        constraints: ExtractedConstraints = self.extractor.extract(
+            request=request,
+            brief_dict=brief,
+            scopes=scopes,
+            ads=ads,
+            limits_data=limits_res,
+            outcome_snaps=out_res["latest_snapshots"],
+            ab_test_rows=ab_res["ab_test_rows"],
+            video_segments=perf_res["video_segment_metrics"],
+        )
+
+        # 3. Inspect required creative assets via multimodal inspector (respecting crop specs)
+        crop_map = {
+            (cr.ad_id, cr.scope_id): cr.crop_top_pct for cr in constraints.crop_restrictions
+        }
+        inspected_creatives: list[dict[str, Any]] = []
+        ad_ids_to_inspect = list(dict.fromkeys(constraints.creative_ad_ids_to_inspect))
+        if constraints.needs_creative_inspection and not ad_ids_to_inspect:
+            ad_ids_to_inspect = sorted({d["ad_id"] for d in deliveries})
+            if constraints.needs_peer_benchmark_check:
+                ad_ids_to_inspect.extend(a["ad_id"] for a in perf_res.get("peer_ads", []))
+        for aid in ad_ids_to_inspect:
+            crop_pct = crop_map.get((aid, None))
+            if crop_pct is None:
+                crop_pct = next((v for (k_ad, _), v in crop_map.items() if k_ad == aid), None)
+            inspected_creatives.append(toolbelt.inspect_creative(aid, crop_top_pct=crop_pct))
+
+        # 4. Compute deterministic ad-scope metrics (with variant overrides from constraints)
+        grouped_delivs: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        for d in deliveries:
+            grouped_delivs.setdefault((d["ad_id"], d["scope_id"]), []).append(d)
+
+        override_by_pair: dict[tuple[str, Optional[str]], Any] = {
+            (o.ad_id, o.scope_id): o for o in constraints.variant_economics
+        }
+        ad_scope_metrics: list[dict[str, Any]] = []
+        for (aid, sid), d_list in sorted(grouped_delivs.items()):
+            ov = override_by_pair.get((aid, sid)) or override_by_pair.get((aid, None))
+            m = compute_ad_scope_metrics(
+                request=request,
+                ad_id=aid,
+                scope_id=sid,
+                deliveries=d_list,
+                outcome_snapshots=out_snaps,
+                secondary_snapshots=sec_snaps,
+                variant_value_override=ov.outcome_value_usd if ov else None,
+                variant_incentive_override=ov.incentive_cost_usd if ov else None,
+            )
+            ad_scope_metrics.append(m)
+
+        pooled_ab = build_pooled_ab_comparisons(
+            ab_res["ab_test_rows"], deliv_by_id, out_snaps, sec_snaps, request
+        )
+
+        # 5. Bounded LLM Tool Loop + Final Synthesis (tier-routed: fast vs strong)
+        tier = "strong" if constraints.complexity_tier == "complex" else "fast"
+        candidates_initial = evaluate_candidates(
+            request, scopes, ad_scope_metrics, resolved_limits, constraints
+        )
+        opt_initial = optimize_allocations(
+            request,
+            candidates_initial,
+            mutually_exclusive_reservations=constraints.mutually_exclusive_reservations,
+        )
+        test_feasibility = compute_test_feasibility(
+            constraints.proposed_test_spec,
+            float(opt_initial["unallocated_budget_usd"]),
+        )
+
+        peer_delivery_ids = {d["delivery_id"] for d in perf_res.get("peer_deliveries", [])}
+        peer_outcomes = [
+            s for s in out_res["latest_snapshots"] if s["delivery_id"] in peer_delivery_ids
+        ]
+
+        synthesis_context = self._build_synthesis_prompt(
+            request=request,
+            brief=brief,
+            scopes=scopes,
+            ad_scope_metrics=ad_scope_metrics,
+            candidates=candidates_initial,
+            optimization=opt_initial,
+            limits_res=limits_res,
+            pooled_ab=pooled_ab,
+            video_segments=perf_res["video_segment_metrics"],
+            inspected_creatives=inspected_creatives,
+            peer_ads=perf_res.get("peer_ads", []),
+            peer_deliveries=perf_res.get("peer_deliveries", []),
+            peer_outcomes=peer_outcomes,
+            test_feasibility=test_feasibility,
+            retrieved_source_ids=sorted(toolbelt.retrieved_source_ids),
+        )
+
+        synthesis, tool_trace = self.llm.run_tool_loop(
+            case_id=request.case_id,
+            purpose="synthesize_plan",
+            system_prompt=self.system_prompt,
+            user_prompt=synthesis_context,
+            tool_schemas=TOOL_SCHEMAS,
+            tool_executor=toolbelt.execute,
+            final_schema=AgentSynthesisOutput,
+            tier=tier,
+        )
+
+        # If LLM identified creative/market-blocked pairs (e.g. wrong parlour or crop issue), re-solve optimizer
+        blocked = {(pair[0], pair[1]) for pair in synthesis.blocked_pairs if len(pair) == 2}
+        candidates_final = evaluate_candidates(
+            request, scopes, ad_scope_metrics, resolved_limits, constraints, blocked_pairs=blocked
+        )
+        opt_final = optimize_allocations(
+            request,
+            candidates_final,
+            mutually_exclusive_reservations=constraints.mutually_exclusive_reservations,
+        )
+        if blocked:
+            test_feasibility = compute_test_feasibility(
+                constraints.proposed_test_spec,
+                float(opt_final["unallocated_budget_usd"]),
+            )
+
+        plan_row = self._assemble_output_row(
+            request=request,
+            optimization=opt_final,
+            ad_scope_metrics=ad_scope_metrics,
+            synthesis=synthesis,
+            test_feasibility=test_feasibility,
+        )
+
+        # 6. Verify & bounded self-repair loop
+        report = verify_case_plan(
+            request=request,
+            plan=plan_row,
+            candidates=candidates_final,
+            retrieved_source_ids=toolbelt.retrieved_source_ids,
+            excluded_source_ids=toolbelt.excluded_source_ids,
+            scopes=scopes,
+        )
+
+        for repair_idx in range(self.llm.config.max_repair_attempts):
+            if report.passed:
+                break
+            repair_prompt = (
+                f"{synthesis_context}\n\n"
+                f"VERIFIER FAILED ON ATTEMPT {repair_idx + 1} WITH ERRORS:\n"
+                + json.dumps(report.errors)
+                + "\nFix ONLY the issues flagged above while strictly keeping retrieved source_ids and numeric facts."
+            )
+            synthesis = self.llm.generate_structured(
+                case_id=request.case_id,
+                purpose=f"repair_{repair_idx + 1}",
+                system_prompt=self.system_prompt,
+                user_prompt=repair_prompt,
+                schema=AgentSynthesisOutput,
+                tier="strong",
+            )
+            blocked = {(p[0], p[1]) for p in synthesis.blocked_pairs if len(p) == 2}
+            candidates_final = evaluate_candidates(
+                request, scopes, ad_scope_metrics, resolved_limits, constraints, blocked_pairs=blocked
+            )
+            opt_final = optimize_allocations(
+                request,
+                candidates_final,
+                mutually_exclusive_reservations=constraints.mutually_exclusive_reservations,
+            )
+            test_feasibility = compute_test_feasibility(
+                constraints.proposed_test_spec,
+                float(opt_final["unallocated_budget_usd"]),
+            )
+            plan_row = self._assemble_output_row(
+                request=request,
+                optimization=opt_final,
+                ad_scope_metrics=ad_scope_metrics,
+                synthesis=synthesis,
+                test_feasibility=test_feasibility,
+            )
+            report = verify_case_plan(
+                request=request,
+                plan=plan_row,
+                candidates=candidates_final,
+                retrieved_source_ids=toolbelt.retrieved_source_ids,
+                excluded_source_ids=toolbelt.excluded_source_ids,
+                scopes=scopes,
+            )
+
+        return {
+            "row": plan_row,
+            "verification": asdict(report),
+            "tool_trace": toolbelt.tool_call_log + tool_trace,
+            "constraints": constraints.model_dump(),
+            "retrieved_source_ids": sorted(toolbelt.retrieved_source_ids),
+            "excluded_source_ids": sorted(toolbelt.excluded_source_ids),
+        }
+
+    def _assemble_output_row(
+        self,
+        *,
+        request: MarketingRequest,
+        optimization: dict[str, Any],
+        ad_scope_metrics: list[dict[str, Any]],
+        synthesis: AgentSynthesisOutput,
+        test_feasibility: dict[str, Any],
+    ) -> dict[str, Any]:
+        dm_list: list[dict[str, Any]] = []
+        for m in ad_scope_metrics:
+            entry: dict[str, Any] = {
+                "ad_variant_id": m["ad_id"],
+                "scope": {"scope_id": m["scope_id"]},
+                "spend_usd": m["spend_usd"],
+                "qualifying_outcomes": m["qualifying_outcomes"],
+                "primary": m["primary"].to_primary_dict(),
+                "secondary": m["secondary"].to_secondary_dict(include_counts=True),
+            }
+            dm_list.append(entry)
+
+        creatives_list = [
+            {k: v for k, v in item.model_dump().items() if v is not None or k == "ad_variant_id"}
+            for item in synthesis.creative_recommendations
+        ]
+
+        comp_list: list[dict[str, Any]] = []
+        for item in synthesis.comparisons:
+            obj: dict[str, Any] = {
+                "status": item.status,
+                "comparison_id": item.comparison_id,
+                "arms": item.arms,
+                "varied": item.varied,
+                "held_fixed": item.held_fixed,
+            }
+            if item.status == "analyzed":
+                obj["finding"] = item.finding or ""
+            else:
+                obj["decision_rule"] = item.decision_rule or ""
+                if test_feasibility.get("estimated_cost_usd") is not None:
+                    obj["estimated_cost_usd"] = test_feasibility["estimated_cost_usd"]
+                    obj["available_for_test_usd"] = test_feasibility["available_for_test_usd"]
+                    obj["fits_budget"] = test_feasibility["fits_budget"]
+                elif item.estimated_cost_usd is not None:
+                    obj["estimated_cost_usd"] = item.estimated_cost_usd
+                    obj["available_for_test_usd"] = optimization["unallocated_budget_usd"]
+                    obj["fits_budget"] = (
+                        float(optimization["unallocated_budget_usd"]) + 1e-9 >= item.estimated_cost_usd
+                    )
+                if "fits_deadline" in test_feasibility:
+                    obj["fits_deadline"] = test_feasibility["fits_deadline"]
+                elif item.fits_deadline is not None:
+                    obj["fits_deadline"] = item.fits_deadline
+            comp_list.append(obj)
+
+        refs_list = [{"source_id": r.source_id, "detail": r.detail} for r in synthesis.evidence_refs]
+        return {
+            "case_id": request.case_id,
+            "allocations_json": json.dumps(optimization["allocations"], separators=(",", ":"), ensure_ascii=False),
+            "unallocated_budget_usd": optimization["unallocated_budget_usd"],
+            "decision_metrics_json": json.dumps(dm_list, separators=(",", ":"), ensure_ascii=False),
+            "creative_recommendations_json": json.dumps(creatives_list, separators=(",", ":"), ensure_ascii=False),
+            "comparisons_json": json.dumps(comp_list, separators=(",", ":"), ensure_ascii=False),
+            "evidence_refs_json": json.dumps(refs_list, separators=(",", ":"), ensure_ascii=False),
+            "rationale": synthesis.rationale.strip(),
+        }
+
+    def _build_synthesis_prompt(self, **kwargs: Any) -> str:
+        # Serialize metrics cleanly for LLM reasoning
+        serializable = dict(kwargs)
+        metrics_clean = []
+        for m in kwargs["ad_scope_metrics"]:
+            mc = dict(m)
+            mc["primary"] = m["primary"].to_primary_dict()
+            mc["secondary"] = m["secondary"].to_secondary_dict(include_counts=True)
+            metrics_clean.append(mc)
+        serializable["ad_scope_metrics"] = metrics_clean
+        serializable["candidates"] = [asdict(c) for c in kwargs["candidates"]]
+        serializable["optimization"] = {
+            "allocations": kwargs["optimization"]["allocations"],
+            "unallocated_budget_usd": kwargs["optimization"]["unallocated_budget_usd"],
+        }
+        req = kwargs["request"]
+        serializable["request"] = {
+            "case_id": req.case_id,
+            "campaign_id": req.campaign_id,
+            "question": req.question,
+            "as_of": req.as_of,
+            "decision_deadline": req.decision_deadline,
+            "budget_usd": req.budget_usd,
+            "objective": req.objective,
+            "success_event": req.success_event,
+            "outcome_value_usd": req.outcome_value_usd,
+            "incentive_cost_usd": req.incentive_cost_usd,
+            "secondary_metric": req.secondary_metric,
+            "secondary_operator": req.secondary_operator,
+            "secondary_limit_pct": req.secondary_limit_pct,
+        }
+        return (
+            "Analyze this marketing request using the verified, cutoff-filtered evidence below. "
+            "You may call inspect_creative() or other retrieval tools if any detail needs deeper checking. "
+            "Return creative_recommendations, comparisons, evidence_refs (citing only source_ids in retrieved_source_ids), "
+            "any blocked_pairs (if creative copy/image/crop violates a market/language rule), and a concise rationale.\n\n"
+            + json.dumps(serializable, ensure_ascii=False, default=str)
+        )

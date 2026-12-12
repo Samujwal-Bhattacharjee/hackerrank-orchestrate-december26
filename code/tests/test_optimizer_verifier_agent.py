@@ -1,0 +1,361 @@
+"""Automated P0/P1 tests for multimodal media, optimizer, verifier, and bounded agent loop."""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+CODE_DIR = Path(__file__).resolve().parents[1]
+if str(CODE_DIR) not in sys.path:
+    sys.path.insert(0, str(CODE_DIR))
+
+from agent.allocation_optimizer import evaluate_candidates, optimize_allocations  # noqa: E402
+from agent.constraint_extractor import (  # noqa: E402
+    ExtractedConstraints,
+    ProposedTestSpec,
+    VariantEconomicsOverride,
+    compute_test_feasibility,
+)
+from agent.planner import AgentSynthesisOutput, CampaignAgentPlanner, EvidenceRefItem  # noqa: E402
+from agent.reasoning import LLMClient, UsageTracker  # noqa: E402
+from agent.verifier import verify_case_plan  # noqa: E402
+from config import DATASET_DIR, ModelConfig  # noqa: E402
+from data.cutoff_engine import resolve_ad_limits_at_cutoff, resolve_latest_outcome_snapshots, resolve_latest_secondary_snapshots  # noqa: E402
+from data.metrics import compute_ad_scope_metrics  # noqa: E402
+from data.repository import DatasetRepository, MarketingRequest  # noqa: E402
+from main import main as cli_main  # noqa: E402
+from multimodal.media_cache import MediaCache  # noqa: E402
+from multimodal.media_inspector import (  # noqa: E402
+    MediaInspector,
+    encode_image_bytes,
+    extract_technical_metadata,
+    extract_video_keyframes,
+)
+
+
+def test_real_media_crop_and_video_keyframe_extraction(tmp_path: Path) -> None:
+    # Verify actual image crop (top 76%) and ffmpeg video keyframe extraction
+    img_path = DATASET_DIR / "media/amul/nashik-scooping-parlour-1931441694681199.jpg"
+    meta_img = extract_technical_metadata(img_path)
+    assert meta_img["kind"] == "image"
+    assert (meta_img["width"], meta_img["height"]) == (480, 600)
+
+    cropped_bytes, mime = encode_image_bytes(img_path, crop_top_pct=76.0)
+    assert mime == "image/jpeg"
+    assert len(cropped_bytes) > 500
+    from PIL import Image
+    import io
+
+    with Image.open(io.BytesIO(cropped_bytes)) as im:
+        assert im.size == (480, 456)  # round(600 * 0.76) = 456
+
+    vid_path = DATASET_DIR / "media/starbucks/scheduled-pickup-1094349916323568.mp4"
+    meta_vid = extract_technical_metadata(vid_path)
+    assert meta_vid["kind"] == "video"
+    assert meta_vid["duration_s"] > 9.5
+    frames = extract_video_keyframes(vid_path, meta_vid["duration_s"], [3.2, 4.5], max_frames=4)
+    assert len(frames) >= 2
+    assert all(len(f[1]) > 500 for f in frames)
+
+
+def test_optimizer_rejects_cheaper_ad_failing_secondary_limit() -> None:
+    req = MarketingRequest(
+        case_id="c_opt",
+        campaign_id="campaign_03",
+        question="test",
+        as_of="2026-06-05",
+        decision_deadline="2026-06-07",
+        budget_usd=180.0,
+        objective="cost_per_outcome",
+        success_event="order",
+        outcome_value_usd=None,
+        incentive_cost_usd=None,
+        secondary_metric="uninstall",
+        secondary_operator="<=",
+        secondary_limit_pct=10.0,
+    )
+    scopes = [
+        {"scope_id": "s1", "eligible": 1, "max_spend_usd": 100.0},
+    ]
+    # ad_cheap has $6 CPO but 12% uninstall (FAILS <=10%); ad_safe has $9 CPO and 4% (PASSES)
+    deliveries_cheap = [{"delivery_id": "d1", "scope_id": "s1", "delivery_date": "2026-05-26", "impressions": 1000, "clicks": 50, "interactions": None, "video_starts": None, "spend_usd": 72.0, "ad_id": "ad_cheap"}]
+    deliveries_safe = [{"delivery_id": "d2", "scope_id": "s1", "delivery_date": "2026-05-26", "impressions": 1000, "clicks": 40, "interactions": None, "video_starts": None, "spend_usd": 72.0, "ad_id": "ad_safe"}]
+    out_snaps = {
+        ("d1", "order"): {"report_id": "o1", "delivery_id": "d1", "event": "order", "stage": "outcome", "count": 12, "reported_on": "2026-05-29", "settles_on": None, "measurement_definition": None, "snapshot_status": "confirmed"},
+        ("d2", "order"): {"report_id": "o2", "delivery_id": "d2", "event": "order", "stage": "outcome", "count": 8, "reported_on": "2026-05-29", "settles_on": None, "measurement_definition": None, "snapshot_status": "confirmed"},
+    }
+    sec_snaps = {
+        ("d1", "uninstall"): {"report_id": "sr1", "delivery_id": "d1", "metric": "uninstall", "numerator": 3, "denominator": 25, "window_days": 7, "reported_on": "2026-06-03", "settles_on": None, "snapshot_status": "confirmed"},
+        ("d2", "uninstall"): {"report_id": "sr2", "delivery_id": "d2", "metric": "uninstall", "numerator": 1, "denominator": 25, "window_days": 7, "reported_on": "2026-06-03", "settles_on": None, "measurement_definition": None, "snapshot_status": "confirmed"},
+    }
+    raw_limits = [
+        {"limit_id": "l1", "scope_id": "s1", "ad_id": "ad_safe", "max_spend_usd": 55.0, "remaining_capacity": 12, "effective_on": "2026-06-05", "reported_on": "2026-06-05", "reason": "cleared"},
+    ]
+    res_lim, _ = resolve_ad_limits_at_cutoff(raw_limits, req.as_of, req.decision_deadline)
+    metrics = [
+        compute_ad_scope_metrics(req, "ad_cheap", "s1", deliveries_cheap, out_snaps, sec_snaps),
+        compute_ad_scope_metrics(req, "ad_safe", "s1", deliveries_safe, out_snaps, sec_snaps),
+    ]
+    cands = evaluate_candidates(req, scopes, metrics, res_lim, ExtractedConstraints())
+    opt = optimize_allocations(req, cands)
+    assert opt["allocations"] == [
+        {"ad_variant_id": "ad_safe", "scope": {"scope_id": "s1"}, "allocation_usd": 55}
+    ]
+    # Must NOT exhaust the remaining $125 on ad_cheap!
+    assert opt["unallocated_budget_usd"] == 125
+
+
+def test_optimizer_mutually_exclusive_reservation_and_test_timing() -> None:
+    req = MarketingRequest(
+        case_id="c_res",
+        campaign_id="campaign_22",
+        question="mutually exclusive reservation",
+        as_of="2026-07-24",
+        decision_deadline="2026-07-26",
+        budget_usd=135.0,
+        objective="net_value",
+        success_event="drink",
+        outcome_value_usd=None,
+        incentive_cost_usd=0.55,
+        secondary_metric="cancel",
+        secondary_operator="<=",
+        secondary_limit_pct=8.0,
+    )
+    scopes = [{"scope_id": "s1", "eligible": 1, "max_spend_usd": 135.0}]
+    d1 = [{"delivery_id": "d1", "scope_id": "s1", "delivery_date": "2026-07-10", "impressions": 1000, "clicks": 50, "interactions": None, "video_starts": None, "spend_usd": 50.0, "ad_id": "a1"}]
+    d2 = [{"delivery_id": "d2", "scope_id": "s1", "delivery_date": "2026-07-10", "impressions": 1000, "clicks": 50, "interactions": None, "video_starts": None, "spend_usd": 50.0, "ad_id": "a2"}]
+    out_snaps = {
+        ("d1", "drink"): {"report_id": "o1", "delivery_id": "d1", "event": "drink", "stage": "outcome", "count": 17, "reported_on": "2026-07-15", "settles_on": None, "measurement_definition": None, "snapshot_status": "confirmed"},
+        ("d2", "drink"): {"report_id": "o2", "delivery_id": "d2", "event": "drink", "stage": "outcome", "count": 10, "reported_on": "2026-07-15", "settles_on": None, "measurement_definition": None, "snapshot_status": "confirmed"},
+    }
+    sec_snaps = {
+        ("d1", "cancel"): {"report_id": "sr1", "delivery_id": "d1", "metric": "cancel", "numerator": 1, "denominator": 20, "window_days": 3, "reported_on": "2026-07-15", "settles_on": None, "snapshot_status": "confirmed"},
+        ("d2", "cancel"): {"report_id": "sr2", "delivery_id": "d2", "metric": "cancel", "numerator": 1, "denominator": 20, "window_days": 3, "reported_on": "2026-07-15", "settles_on": None, "snapshot_status": "confirmed"},
+    }
+    constraints = ExtractedConstraints(
+        mutually_exclusive_reservations=True,
+        variant_economics=[
+            VariantEconomicsOverride(ad_id="a1", outcome_value_usd=10.0, incentive_cost_usd=0.55, reservation_price_usd=135.0, is_full_budget_alternative=True, floor_projected_outcomes=True),
+            VariantEconomicsOverride(ad_id="a2", outcome_value_usd=10.0, incentive_cost_usd=0.55, reservation_price_usd=135.0, is_full_budget_alternative=True, floor_projected_outcomes=True),
+        ],
+    )
+    metrics = [
+        compute_ad_scope_metrics(req, "a1", "s1", d1, out_snaps, sec_snaps, 10.0, 0.55),
+        compute_ad_scope_metrics(req, "a2", "s1", d2, out_snaps, sec_snaps, 10.0, 0.55),
+    ]
+    cands = evaluate_candidates(req, scopes, metrics, {}, constraints)
+    opt = optimize_allocations(req, cands, mutually_exclusive_reservations=True)
+    assert len(opt["allocations"]) == 1
+    assert opt["allocations"][0]["ad_variant_id"] == "a1"
+    assert opt["unallocated_budget_usd"] == 0
+
+    feas = compute_test_feasibility(
+        ProposedTestSpec(
+            test_requested=True,
+            arm_media_cost_usd=22.0,
+            num_arms=2,
+            setup_fee_usd=6.0,
+            target_sample_per_arm=19,
+            available_per_arm=24,
+            daily_cap_per_arm=21,
+            start_date="2026-12-10",
+            review_days=2,
+            result_deadline="2026-12-13",
+        ),
+        available_for_test_usd=60.0,
+    )
+    # delivery_days = ceil(19/21)=1, review=2 => 2026-12-10 + 3d = 2026-12-13 <= 2026-12-13
+    assert feas["estimated_cost_usd"] == 50.0
+    assert feas["fits_budget"] is True
+    assert feas["expected_result_date"] == "2026-12-13"
+    assert feas["fits_deadline"] is True
+
+
+def test_verifier_catches_leakage_and_budget_errors() -> None:
+    req = MarketingRequest(
+        case_id="c_ver",
+        campaign_id="campaign_01",
+        question="test",
+        as_of="2026-06-05",
+        decision_deadline="2026-06-07",
+        budget_usd=100.0,
+        objective="cost_per_outcome",
+        success_event="ev",
+        outcome_value_usd=None,
+        incentive_cost_usd=None,
+        secondary_metric="sec",
+        secondary_operator="<=",
+        secondary_limit_pct=10.0,
+    )
+    plan = {
+        "case_id": "c_ver",
+        "allocations_json": json.dumps([{"ad_variant_id": "ad_1", "scope": {"scope_id": "s1"}, "allocation_usd": 60}]),
+        "unallocated_budget_usd": 50,  # Wrong: 60 + 50 != 100
+        "decision_metrics_json": "[]",
+        "creative_recommendations_json": "[]",
+        "comparisons_json": "[]",
+        "evidence_refs_json": json.dumps([{"source_id": "outcome-report_999", "detail": "future leak"}]),
+        "rationale": "test",
+    }
+    rep = verify_case_plan(
+        request=req,
+        plan=plan,
+        candidates=[],
+        retrieved_source_ids={"c_ver"},
+        excluded_source_ids={"outcome-report_999"},
+        scopes=[{"scope_id": "s1", "eligible": 0, "max_spend_usd": 50.0}],
+    )
+    assert not rep.passed
+    assert any("LEAKAGE DETECTED" in e for e in rep.errors)
+    assert any("Budget mismatch" in e for e in rep.errors)
+    assert any("ineligible scope" in e for e in rep.errors)
+
+
+class _MockLLMClient(LLMClient):
+    """Test double simulating structured outputs, tool calling, and media inspection without live API."""
+
+    def __init__(self) -> None:
+        self.config = ModelConfig(
+            provider="mock",
+            api_key_env="MOCK",
+            fast_model="mock-fast",
+            strong_model="mock-strong",
+            vision_model="mock-vision",
+        )
+        self.tracker = UsageTracker()
+        self.api_key = "mock-key"
+
+    def generate_structured(self, *, case_id: str, purpose: str, system_prompt: str, user_prompt: str, schema: Any, tier: str = "fast") -> Any:
+        self.tracker.record(case_id, purpose, "mock", f"mock-{tier}", 100, 40)
+        if schema is ExtractedConstraints:
+            return ExtractedConstraints(
+                complexity_tier="complex",
+                needs_creative_inspection=True,
+                creative_ad_ids_to_inspect=["ad_13"],
+                proposed_test_spec=ProposedTestSpec(test_requested=True),
+            )
+        raise NotImplementedError(schema)
+
+    def run_tool_loop(self, *, case_id: str, purpose: str, system_prompt: str, user_prompt: str, tool_schemas: Any, tool_executor: Any, final_schema: Any, tier: str = "fast", max_steps: int | None = None) -> tuple[Any, list[dict[str, Any]]]:
+        trace = []
+        # Exercise real tool execution through CaseToolbelt
+        brief = tool_executor("get_campaign_brief", {})
+        trace.append({"step": 0, "tool": "get_campaign_brief", "args": {}})
+        creative = tool_executor("inspect_creative", {"ad_id": "ad_13"})
+        trace.append({"step": 0, "tool": "inspect_creative", "args": {"ad_id": "ad_13"}})
+        self.tracker.record(case_id, purpose, "mock", f"mock-{tier}", 500, 150)
+
+        out = AgentSynthesisOutput(
+            creative_recommendations=[],
+            comparisons=[],
+            evidence_refs=[
+                EvidenceRefItem(source_id=case_id, detail=f"Brief checked: {brief['campaign_id']}"),
+                EvidenceRefItem(source_id="ad_13", detail=f"Creative checked: {creative['media_type']}"),
+            ],
+            rationale="Booked eligible cleared variant within secondary limit and left remaining funds unallocated.",
+        )
+        return out, trace
+
+    def inspect_visual_media(self, **kwargs: Any) -> dict[str, Any]:
+        self.tracker.record(kwargs.get("case_id", "media"), "inspect_creative", "mock", "mock-vision", 200, 80)
+        return {
+            "visual_summary": "Video showing mobile pickup ordering flow.",
+            "on_screen_text": ["Order ahead in the app"],
+            "timestamp_scenes": [{"timestamp_range": "00:03–00:04", "scene_summary": "Phone shot", "cta_visible": True}],
+            "detected_language": "en",
+            "detected_market_signals": [],
+            "detected_incentives_or_offers": [],
+            "crop_impact_notes": None,
+        }
+
+
+def test_bounded_agent_loop_end_to_end_with_mock_transport(tmp_path: Path) -> None:
+    repo = DatasetRepository()
+    sample_reqs = repo.load_requests("sample")
+    req = sample_reqs[0]  # First sample request (Starbucks)
+    mock_llm = _MockLLMClient()
+    cache = MediaCache(cache_path=tmp_path / "cache.json")
+    inspector = MediaInspector(llm_client=mock_llm, cache=cache)
+    planner = CampaignAgentPlanner(repo=repo, llm_client=mock_llm, media_inspector=inspector)
+
+    result = planner.solve_case(req)
+    assert result["verification"]["passed"] is True, result["verification"]["errors"]
+    row = result["row"]
+    assert row["case_id"] == req.case_id
+    allocs = json.loads(row["allocations_json"])
+    assert len(allocs) >= 1
+    assert mock_llm.tracker.summarize(1)["total_calls"] >= 3
+
+
+def test_evaluator_writes_reports_and_refuses_empty_telemetry(tmp_path: Path) -> None:
+    from evaluation.main import evaluate_csv
+
+    empty_usage = tmp_path / "empty_usage.json"
+    empty_usage.write_text(json.dumps({"summary": {"total_calls": 0}}), encoding="utf-8")
+    # Prepare minimal sample CSV copy from dataset/sample_output.csv
+    sample_csv = DATASET_DIR / "sample_output.csv"
+    with pytest.raises(RuntimeError, match="Refusing to fabricate"):
+        evaluate_csv(
+            split="sample",
+            csv_path=sample_csv,
+            usage_json_path=empty_usage,
+            eval_md_path=tmp_path / "eval.md",
+            usage_md_path=tmp_path / "usage.md",
+        )
+
+    valid_usage = tmp_path / "valid_usage.json"
+    valid_usage.write_text(
+        json.dumps(
+            {
+                "summary": {
+                    "num_requests": 37,
+                    "total_calls": 100,
+                    "total_input_tokens": 50000,
+                    "total_output_tokens": 12000,
+                    "total_cached_tokens": 0,
+                    "total_tokens": 62000,
+                    "avg_tokens_per_request": 1675.68,
+                    "estimated_total_cost_usd": 0.045,
+                    "estimated_cost_per_request_usd": 0.001216,
+                    "by_model": [
+                        {
+                            "provider": "gemini",
+                            "model": "gemini-2.5-flash",
+                            "calls": 100,
+                            "input_tokens": 50000,
+                            "output_tokens": 12000,
+                            "cached_tokens": 0,
+                            "total_tokens": 62000,
+                            "estimated_cost_usd": 0.045,
+                        }
+                    ],
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    res = evaluate_csv(
+        split="sample",
+        csv_path=sample_csv,
+        usage_json_path=valid_usage,
+        eval_md_path=tmp_path / "eval.md",
+        usage_md_path=tmp_path / "usage.md",
+    )
+    assert res["total"] == 37
+    assert res["passed"] == 37
+    assert (tmp_path / "eval.md").exists()
+    assert (tmp_path / "usage.md").exists()
+
+
+def test_cli_fails_loudly_without_api_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    for env_k in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENAI_API_KEY", "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY", "LLM_PROVIDER"):
+        monkeypatch.delenv(env_k, raising=False)
+    # Prevent reading any local .env during test
+    import config as cfg
+    monkeypatch.setattr(cfg, "load_env_if_present", lambda: None)
+    exit_code = cli_main(["--split", "sample", "--limit", "1"])
+    assert exit_code == 2
