@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Optional
 
 from agent.allocation_optimizer import CandidatePlacement
 from data.repository import MarketingRequest
@@ -23,6 +24,66 @@ class VerificationReport:
     warnings: list[str] = field(default_factory=list)
 
 
+def _check_rationale_consistency(
+    *,
+    rationale: str,
+    total_alloc: float,
+    unalloc: float,
+    budget_usd: float,
+    cand_map: dict[tuple[str, str], CandidatePlacement],
+    allocs: list[dict[str, Any]],
+) -> list[str]:
+    """Catch rationale statements that directly contradict verified allocations or secondary thresholds."""
+    errs: list[str] = []
+    lower = rationale.lower()
+
+    if total_alloc > 1e-6:
+        contradictory_zero_phrases = (
+            r"\bzero budget can be committed\b",
+            r"\bno eligible ads? meet\b",
+            r"\bno ads? meet the secondary\b",
+            r"\bnone meet the secondary\b",
+            r"\bentire campaign budget\b.{0,30}\bunallocated\b",
+            r"\btotal campaign budget\b.{0,30}\bunallocated\b",
+            r"\bfull budget\b.{0,30}\bunallocated\b",
+            r"\b0(?:\.0+)?\s+allocated\b",
+        )
+        for pat in contradictory_zero_phrases:
+            if re.search(pat, lower):
+                errs.append(
+                    f"Rationale contradicts non-empty allocations (${total_alloc:.2f} allocated): matched '{pat}'"
+                )
+        # Check if rationale claims the full budget_usd is unallocated (e.g., "leaving ... $171 unallocated" when total_alloc > 0)
+        budget_int = int(round(budget_usd))
+        if abs(budget_usd - budget_int) < 1e-6 and abs(unalloc - budget_usd) > 1e-4:
+            if re.search(
+                rf"\b(?:leaving|leaves)\b[^.]{{0,45}}(?:usd\s*|\$){budget_int}(?:\.0+)?\s+(?:usd\s+)?unallocated\b"
+                rf"|\b(?:leaving|leaves)\s+{budget_int}(?:\.0+)?\s+(?:usd\s+)?unallocated\b",
+                lower,
+            ):
+                errs.append(
+                    f"Rationale claims full budget ${budget_int} is unallocated, contradicting actual unallocated=${unalloc:.2f}"
+                )
+
+        # Check funded candidates aren't described as failing secondary threshold in rationale
+        for a in allocs:
+            ad_id = a.get("ad_variant_id")
+            sid = (a.get("scope") or {}).get("scope_id")
+            if ad_id and sid and (ad_id, sid) in cand_map:
+                if re.search(
+                    rf"\b{re.escape(ad_id.lower())}\b[^.]{{0,80}}\bfails?\s+the\s+(?:quality|secondary)\s+(?:threshold|limit|floor|cap)\b",
+                    lower,
+                ):
+                    errs.append(
+                        f"Rationale claims funded ad '{ad_id}' fails the secondary threshold, contradicting verified meets_limit=True"
+                    )
+    elif budget_usd > 0:
+        if re.search(r"\ballocated\s+\$?[1-9]\d*(?:\.\d+)?\s+to\s+ad_\d+\b", lower):
+            errs.append("Rationale claims a rollout allocation was funded when allocations_json is empty")
+
+    return errs
+
+
 def verify_case_plan(
     *,
     request: MarketingRequest,
@@ -31,6 +92,9 @@ def verify_case_plan(
     retrieved_source_ids: set[str],
     excluded_source_ids: set[str],
     scopes: list[dict[str, Any]],
+    delivered_ad_ids: Optional[set[str]] = None,
+    proposed_test_requested: bool = False,
+    creative_edit_requested: bool = False,
 ) -> VerificationReport:
     """Verify every output schema, constraint, budget, and cutoff requirement."""
     errors: list[str] = []
@@ -138,8 +202,10 @@ def verify_case_plan(
                 if sub.get("status") == "pending" and sub.get("meets_limit") is not None:
                     errors.append("Pending secondary metric must have meets_limit=null")
 
-    # 4. comparisons_json schema & test budget reconciliation check
-    for comp in parsed.get("comparisons_json", []):
+    # 4. comparisons_json schema, arm grounding, & test budget reconciliation check
+    comps = parsed.get("comparisons_json", [])
+    has_proposed_comp = False
+    for comp in comps:
         st = comp.get("status")
         if st not in ("analyzed", "proposed"):
             errors.append(f"Invalid comparison status: {st}")
@@ -159,6 +225,7 @@ def verify_case_plan(
                     f"Fabricated or unretrieved comparison_id '{cid_comp}'. Only use comparison_ids from ab_tests."
                 )
         elif st == "proposed":
+            has_proposed_comp = True
             if comp.get("comparison_id") is not None or not comp.get("decision_rule"):
                 errors.append(
                     f"Proposed comparison must have comparison_id=null and decision_rule: {comp}"
@@ -168,9 +235,38 @@ def verify_case_plan(
                     errors.append(
                         f"Comparison available_for_test_usd ({comp['available_for_test_usd']}) != unallocated_budget_usd ({unalloc})"
                     )
+            arms = comp.get("arms") or []
+            if len(arms) < 2:
+                errors.append(f"Proposed comparison must specify 2 arms: {comp}")
+            if delivered_ad_ids is not None:
+                for arm in arms:
+                    if not isinstance(arm, str):
+                        continue
+                    referenced_ads = re.findall(r"\bad_\d+\b", arm)
+                    undelivered = [aid for aid in referenced_ads if aid not in delivered_ad_ids]
+                    if undelivered:
+                        errors.append(
+                            f"Proposed comparison arm '{arm}' references undelivered ad(s) {undelivered}; describe the edited variant relative to the delivered ad instead."
+                        )
+                if len(arms) == 2 and all(
+                    isinstance(a, str) and re.fullmatch(r"ad_\d+", a.strip()) for a in arms
+                ):
+                    errors.append(
+                        f"Proposed comparison arms {arms} should describe the control vs modified variant rather than bare ad IDs."
+                    )
+
+    if proposed_test_requested and not has_proposed_comp:
+        errors.append(
+            "Request asked to propose/sketch/write a testable creative or follow-up experiment, so comparisons_json must include a status='proposed' comparison."
+        )
 
     # 5. creative_recommendations_json citation check
-    for rec in parsed.get("creative_recommendations_json", []):
+    creatives = parsed.get("creative_recommendations_json", [])
+    if creative_edit_requested and not creatives:
+        errors.append(
+            "Request asked for a creative/copy edit or testable wording, so creative_recommendations_json must include the proposed change."
+        )
+    for rec in creatives:
         sid_ref = rec.get("source_id")
         if sid_ref:
             if sid_ref in excluded_source_ids:
@@ -193,10 +289,21 @@ def verify_case_plan(
         if sid not in retrieved_source_ids:
             errors.append(f"Unsupported citation '{sid}' not found in tool-retrieved records")
 
-    # 6. rationale check
+    # 7. rationale check & consistency
     rationale = (plan.get("rationale") or "").strip()
     if not rationale:
         errors.append("rationale must be non-empty")
+    else:
+        errors.extend(
+            _check_rationale_consistency(
+                rationale=rationale,
+                total_alloc=total_alloc,
+                unalloc=unalloc,
+                budget_usd=float(request.budget_usd),
+                cand_map=cand_map,
+                allocs=allocs,
+            )
+        )
 
     return VerificationReport(
         case_id=request.case_id,

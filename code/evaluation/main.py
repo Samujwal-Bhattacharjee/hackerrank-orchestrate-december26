@@ -150,6 +150,9 @@ def evaluate_single_case(
         retrieved_source_ids=valid_sources,
         excluded_source_ids=excluded_sources,
         scopes=scopes,
+        delivered_ad_ids={d["ad_id"] for d in deliveries},
+        proposed_test_requested=constraints.proposed_test_spec.test_requested,
+        creative_edit_requested=constraints.creative_edit_or_brief_requested,
     )
 
     evidence_errors: list[str] = []

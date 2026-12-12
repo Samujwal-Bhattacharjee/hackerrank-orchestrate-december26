@@ -103,3 +103,27 @@ Branch: main
 Worktree: main
 Files modified: .gitignore, code/.env.example, code/config.py, code/main.py, code/agent/reasoning.py, code/agent/constraint_extractor.py, code/agent/allocation_optimizer.py, code/agent/verifier.py, code/agent/planner.py, code/tests/test_optimizer_verifier_agent.py, log.txt (plus generated runtime outputs in code/evaluation/ and code/multimodal/creative_cache.json).
 Open questions: Ready to tighten the `case_25` rationale-consistency check and `case_30`/`case_637` comparison/creative prompts if desired before launching the 500-case scored run.
+
+## [2026-12-12T15:35:00+05:30] Quality fixes, .venv verification, git hygiene, and 37-case revalidation
+
+User Prompt:
+Verify project runs inside root `.venv` with `code/requirements.txt` and `python -m pytest code/tests -q`; implement generalizable fixes and regression tests for `case_25` (rationale contradicting verified allocation/threshold), `case_30` (missing proposed A/B comparison in `comparisons_json`), and `case_637` (proposed arms citing undelivered ad / missing `creative_recommendations_json`); update root `.gitignore` and remove already-tracked `__pycache__` / `.pyc` (and cache) files with `git rm --cached`; confirm `code/.env` is untracked without printing it; revalidate all tests and all 37 sample cases inside `.venv`; append this turn to `log.txt`; stop before running the 500 scored requests.
+
+Agent Response Summary:
+Verified root `.venv` (`Python 3.10.11`) has all `code/requirements.txt` packages installed. Implemented generalizable fixes across `constraint_extractor.py`, `verifier.py`, `planner.py`, `evaluation/main.py`, and `prompts/system_prompt.md`, plus regression tests in `code/tests/test_optimizer_verifier_agent.py`: added `verified_allocation_summary` and rationale-consistency checks in `_check_rationale_consistency`, enforced `proposed` comparison presence when `proposed_test_spec.test_requested` is true and `creative_recommendations` presence when `creative_edit_or_brief_requested` is true, banned undelivered/bare ad IDs in proposed test arms, and added multi-model `PerDay` quota failover (`gemini-3.1-flash-lite` / `gemini-3.1-flash-lite-preview` / `gemini-3-flash-preview` / `gemini-3.5-flash-lite`) in `config.py` and `reasoning.py`. Updated root `.gitignore` and removed 21 tracked `.pyc` files plus `code/multimodal/creative_cache.json` from the git index via `git rm --cached` while confirming `code/.env` is untracked and ignored. Re-ran `.\.venv\Scripts\python.exe -m pytest code/tests -q` (`18 passed`), resumed and completed all 37 live sample cases (`37/37 PASS`, `37/37` exact allocation/unallocated match, `0` repairs), and verified `case_25`, `case_30`, and `case_637` outputs and telemetry (`96` calls, `832,400` total tokens, `$0.112880` estimated cost).
+
+Actions:
+- Verified `.venv` packages via `.\.venv\Scripts\python.exe -m pip install -r code/requirements.txt` (all satisfied).
+- Edited `code/agent/constraint_extractor.py`, `code/agent/verifier.py`, `code/agent/planner.py`, `code/evaluation/main.py`, `code/prompts/system_prompt.md`, `code/config.py`, `code/.env.example`, `code/agent/reasoning.py`, and `code/tests/test_optimizer_verifier_agent.py`.
+- Updated `.gitignore` and untracked 21 `.pyc` files and `code/multimodal/creative_cache.json` with `git rm --cached`.
+- Ran `.\.venv\Scripts\python.exe -m pytest code/tests -q` (`18 passed in 9.80s`).
+- Executed full 37-case sample validation and evaluation inside `.venv` (`37/37 PASS` in `code/evaluation/evaluation.md`, real telemetry in `code/evaluation/usage_report.md`).
+- Appended this entry to `log.txt`.
+
+Context:
+tool=Antigravity
+model=Gemini 4 Hydrogen (High) (note: model selection set to Gemini 4 Hydrogen (XHigh) for this turn)
+Branch: main
+Worktree: main
+Files changed: .gitignore, code/.env.example, code/config.py, code/agent/constraint_extractor.py, code/agent/planner.py, code/agent/reasoning.py, code/agent/verifier.py, code/evaluation/main.py, code/evaluation/evaluation.md, code/evaluation/usage_report.md, code/prompts/system_prompt.md, code/tests/test_optimizer_verifier_agent.py, log.txt (plus git index deletions for tracked *.pyc and code/multimodal/creative_cache.json).
+Open questions: Stopped before running the 500 scored requests pending user review.

@@ -366,6 +366,9 @@ class CampaignAgentPlanner:
             retrieved_source_ids=toolbelt.retrieved_source_ids,
             excluded_source_ids=toolbelt.excluded_source_ids,
             scopes=scopes,
+            delivered_ad_ids=delivered_ad_ids,
+            proposed_test_requested=constraints.proposed_test_spec.test_requested,
+            creative_edit_requested=constraints.creative_edit_or_brief_requested,
         )
 
         repair_history: list[list[str]] = []
@@ -414,6 +417,9 @@ class CampaignAgentPlanner:
                 retrieved_source_ids=toolbelt.retrieved_source_ids,
                 excluded_source_ids=toolbelt.excluded_source_ids,
                 scopes=scopes,
+                delivered_ad_ids=delivered_ad_ids,
+                proposed_test_requested=constraints.proposed_test_spec.test_requested,
+                creative_edit_requested=constraints.creative_edit_or_brief_requested,
             )
 
         return {
@@ -537,7 +543,32 @@ class CampaignAgentPlanner:
             for s in kwargs["scopes"]
         ]
 
+        opt_allocs = kwargs["optimization"]["allocations"]
+        allocated_total = round(sum(float(a["allocation_usd"]) for a in opt_allocs), 2)
+        verified_allocation_summary = {
+            "budget_usd": req.budget_usd,
+            "allocated_total_usd": allocated_total,
+            "unallocated_budget_usd": kwargs["optimization"]["unallocated_budget_usd"],
+            "funded_placements": [
+                {
+                    "ad_variant_id": a["ad_variant_id"],
+                    "scope_id": a["scope"]["scope_id"],
+                    "allocation_usd": a["allocation_usd"],
+                    "primary": next(
+                        (m["primary"] for m in metrics_clean if m["ad_id"] == a["ad_variant_id"] and m["scope_id"] == a["scope"]["scope_id"]),
+                        None,
+                    ),
+                    "secondary": next(
+                        (m["secondary"] for m in metrics_clean if m["ad_id"] == a["ad_variant_id"] and m["scope_id"] == a["scope"]["scope_id"]),
+                        None,
+                    ),
+                }
+                for a in opt_allocs
+            ],
+        }
+
         serializable = {
+            "verified_allocation_summary": verified_allocation_summary,
             "request": {
                 "case_id": req.case_id,
                 "campaign_id": req.campaign_id,
@@ -598,9 +629,9 @@ class CampaignAgentPlanner:
             "otherwise reply with just 'READY' (do not draft JSON yet) so we move straight to final validated JSON synthesis.\n"
             "Requirements:\n"
             "1. Only cite source_ids present in retrieved_source_ids. Include case_id and key scope/report/limit/ab-test/creative source_ids.\n"
-            "2. Include creative_recommendations ONLY when the request asks for a creative edit, opening change, copy/visual test, new creative brief, or flags a creative/crop/market/language violation (emit [] otherwise). When recommending a copy edit, cite exact sentences from client_ads[].ad_copy; when recommending a video opening/edit, cite exact timestamps from video_segment_metrics / inspected_creatives.\n"
-            "3. Include comparisons ONLY when warranted: use status='analyzed' ONLY for real comparison_ids present in pooled_ab_comparisons (NEVER invent a comparison_id; if pooled_ab_comparisons is empty, emit NO analyzed comparison); use status='proposed' ONLY when a follow-up test is requested or needed (and do NOT set estimated_cost_usd unless test prices are explicitly given).\n"
+            "2. Include creative_recommendations whenever the request asks for a creative edit, opening change, copy/visual test, testable sentence, new creative brief, or flags a creative/crop/market/language violation (emit [] otherwise). Anchor edits on a funded/eligible delivered ad when available; cite exact sentences from client_ads[].ad_copy or exact timestamps from video_segment_metrics / inspected_creatives.\n"
+            "3. Include comparisons ONLY when warranted: use status='analyzed' ONLY for real comparison_ids present in pooled_ab_comparisons (NEVER invent a comparison_id; if pooled_ab_comparisons is empty, emit NO analyzed comparison); ALWAYS include a status='proposed' comparison when the request asks to propose, sketch, draft, or write a testable creative/copy change or follow-up experiment. For a copy/creative edit test on an existing ad (e.g. ad_X), name the two arms descriptively such as ['Current ad_X copy', 'ad_X with <specific edit>'] and NEVER cite undelivered ad_ids; do NOT set estimated_cost_usd unless test prices are explicitly given.\n"
             "4. Populate blocked_pairs ONLY if creative copy/image/crop violates a scope/market/language/artwork restriction.\n"
-            "5. Write a concise, accurate rationale covering objective, secondary limit, pending/excluded caveats, and budget.\n\n"
+            "5. Your rationale MUST strictly agree with verified_allocation_summary (funded_placements, allocated_total_usd, unallocated_budget_usd, and secondary.meets_limit). Even if the user question describes a reviewer's mistaken rule or boundary concern, report the verified operator outcome and actual committed allocations accurately.\n\n"
             + json.dumps(serializable, ensure_ascii=False, default=str)
         )

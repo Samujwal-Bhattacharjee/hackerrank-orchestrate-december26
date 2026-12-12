@@ -56,9 +56,11 @@ OUTPUT_COLUMNS = [
 # USD per 1M tokens (input, output) for usage_report.md cost estimation.
 # Values can be overridden via environment variables if using custom pricing.
 MODEL_PRICING_PER_1M_USD: dict[str, tuple[float, float]] = {
-    "gemini-3.5-flash-lite": (0.10, 0.40),
     "gemini-3.1-flash-lite": (0.10, 0.40),
+    "gemini-3.1-flash-lite-preview": (0.10, 0.40),
+    "gemini-3.5-flash-lite": (0.10, 0.40),
     "gemini-flash-lite-latest": (0.10, 0.40),
+    "gemini-3-flash-preview": (0.30, 2.50),
     "gemini-3.5-flash": (0.30, 2.50),
     "gemini-3.6-flash": (0.30, 2.50),
     "gemini-flash-latest": (0.30, 2.50),
@@ -90,6 +92,12 @@ class ModelConfig:
     max_repair_attempts: int = 2
     request_timeout_s: float = 90.0
     rpm_limit_per_model: int = 12
+    fallback_models: tuple[str, ...] = (
+        "gemini-3.1-flash-lite",
+        "gemini-3.1-flash-lite-preview",
+        "gemini-3-flash-preview",
+        "gemini-3.5-flash-lite",
+    )
 
 
 def load_env_if_present() -> None:
@@ -130,7 +138,7 @@ def get_model_config() -> Optional[ModelConfig]:
         return None
 
     defaults = {
-        "gemini": ("gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.5-flash-lite", None),
+        "gemini": ("gemini-3.1-flash-lite", "gemini-3-flash-preview", "gemini-3.1-flash-lite", None),
         "openai": ("gpt-4.1-mini", "gpt-4.1", "gpt-4.1-mini", "https://api.openai.com/v1"),
         "openrouter": (
             "google/gemini-2.5-flash",

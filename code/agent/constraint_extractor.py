@@ -55,9 +55,10 @@ class ExtractedConstraints(BaseModel):
 
     complexity_tier: str = Field(
         default="routine",
-        description="'routine' for standard cost_per_outcome/max_confirmed_outcomes; 'complex' when net_value projections, variant-specific pricing, test timing/deadlines, partial exports, creative generation, or peer/A/B confounding apply.",
+        description="'routine' for standard cost_per_outcome/max_confirmed_outcomes; 'complex' when net_value projections, variant-specific pricing, test proposals/timing, >= boundary checks, hypothetical sensitivity math, partial exports, creative generation/edits, or peer/A/B confounding apply.",
     )
     needs_creative_inspection: bool = False
+    creative_edit_or_brief_requested: bool = False
     creative_ad_ids_to_inspect: list[str] = Field(default_factory=list)
     needs_peer_benchmark_check: bool = False
     mutually_exclusive_reservations: bool = False
@@ -116,13 +117,15 @@ class ConstraintExtractor:
         "(2) mutually_exclusive_reservations and is_full_budget_alternative: ONLY set true when request.objective == 'net_value' "
         "AND the request explicitly states that candidate bookings are mutually exclusive full-budget alternatives (e.g. 'use at most one'); "
         "NEVER set true for cost_per_outcome or standard multi-market cap/spending-order allocations; "
-        "(3) A/B test pricing: put per-arm media cost (e.g. '$25 per arm', '$25 for each arm') in arm_media_cost_usd (NOT setup_fee_usd), "
+        "(3) A/B test pricing & proposals: set proposed_test_spec.test_requested=true whenever the request asks to propose, sketch, draft, design, or write a testable creative/copy sentence/edit or follow-up experiment, OR specifies a switch rule/condition for a test; "
+        "put per-arm media cost (e.g. '$25 per arm', '$25 for each arm') in arm_media_cost_usd (NOT setup_fee_usd), "
         "put ONLY explicit one-time readout/setup charges in setup_fee_usd (0.0 if none), leave arm_media_cost_usd null if unstated; "
         "extract sample size per arm, available pool per arm, daily cap per arm, test slot start date (YYYY-MM-DD), review days, and result deadline (YYYY-MM-DD, ONLY if explicitly stated for the test result); "
         "(4) image crop restrictions (e.g. top 76% of height); "
-        "(5) needs_creative_inspection: set true ONLY when the question asks about visuals/images/videos/timestamps/opening shots/copy edits/new creative briefs, "
+        "(5) creative_edit_or_brief_requested: set true whenever the request asks to write/propose/draft/sketch/recommend a creative edit, testable copy sentence, opening shot change, or new creative brief; "
+        "needs_creative_inspection: set true ONLY when the question asks about visuals/images/videos/timestamps/opening shots/copy edits/new creative briefs, "
         "peer creatives, image crops, or creative-market/language mismatches (false for pure numeric/allocation queries); "
-        "(6) complexity_tier ('complex' if net_value projections, variant-specific pricing, test proposals/timing, creative inspection/edits, peer benchmarks, partial exports, or A/B confounding apply, else 'routine'). "
+        "(6) complexity_tier ('complex' if net_value projections, variant-specific pricing, test proposals/timing, >= floor boundary checks, hypothetical sensitivity calculations, creative inspection/edits, peer benchmarks, partial exports, or A/B confounding apply, else 'routine'). "
         "Do NOT invent or guess prices, dates, or values absent from the provided text."
     )
 
@@ -221,7 +224,7 @@ class ConstraintExtractor:
             "Extract all structured business rules and test parameters from this case:\n"
             + json.dumps(payload, ensure_ascii=False)
         )
-        return self.llm.generate_structured(
+        extracted = self.llm.generate_structured(
             case_id=request.case_id,
             purpose="extract_constraints",
             system_prompt=self.SYSTEM_PROMPT,
@@ -229,4 +232,15 @@ class ConstraintExtractor:
             schema=ExtractedConstraints,
             tier="fast",
         )
+        # Ensure >= boundary checks or genuine analytical/sensitivity calculations escalate to strong tier
+        sensitivity_kw = ("what if", "one fewer", "one additional", "tolerate", "shortfall", "gap", "exactly at", "confound", "partial")
+        if (
+            request.secondary_operator == ">="
+            or request.objective == "net_value"
+            or extracted.proposed_test_spec.test_requested
+            or extracted.creative_edit_or_brief_requested
+            or any(kw in request.question.lower() for kw in sensitivity_kw)
+        ):
+            extracted.complexity_tier = "complex"
+        return extracted
 

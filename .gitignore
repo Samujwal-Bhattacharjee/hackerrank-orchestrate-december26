@@ -17,9 +17,14 @@ code/evaluation/traces_*.jsonl
 code/evaluation/usage_*.json
 code/evaluation/*_output.generated.csv
 code/evaluation/*.checkpoint.*
+code/multimodal/creative_cache.json
+!code/evaluation/evaluation.md
+!code/evaluation/usage_report.md
 
 # Python / caches / virtualenvs
 __pycache__/
+**/__pycache__/
+*.pyc
 *.py[cod]
 .pytest_cache/
 .venv/

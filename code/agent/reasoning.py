@@ -169,6 +169,8 @@ class LLMClient:
         self.config = config
         self.tracker = tracker or UsageTracker()
         self._rate_limiter = _SlidingWindowRateLimiter(config.rpm_limit_per_model)
+        self._exhausted_models: set[str] = set()
+        self._exhausted_lock = threading.Lock()
         self.api_key = os.environ.get(config.api_key_env, "").strip()
         if not self.api_key:
             raise RuntimeError(
@@ -490,18 +492,30 @@ class LLMClient:
     def _gemini_generate_with_fallback(
         self, client: Any, model: str, contents: Any, config: Any
     ) -> Any:
-        candidates = [model]
-        if self.config.fast_model not in candidates:
-            candidates.append(self.config.fast_model)
+        with self._exhausted_lock:
+            exhausted = set(self._exhausted_models)
+        candidates: list[str] = []
+        ordered = [model, self.config.fast_model, *getattr(self.config, "fallback_models", ())]
+        for cand in ordered:
+            if cand and cand not in exhausted and cand not in candidates:
+                candidates.append(cand)
+        if not candidates:
+            candidates = [model]
+
         last_exc: Exception | None = None
         for m in candidates:
-            for attempt in range(6):
+            max_tries = 1 if m != candidates[-1] else 4
+            for attempt in range(max_tries):
                 self._rate_limiter.acquire(m)
                 try:
                     return client.models.generate_content(model=m, contents=contents, config=config)
                 except Exception as exc:
                     last_exc = exc
                     msg = str(exc)
+                    if "PerDay" in msg or "GenerateRequestsPerDay" in msg or "limit: 0" in msg or "404" in msg or "NOT_FOUND" in msg:
+                        with self._exhausted_lock:
+                            self._exhausted_models.add(m)
+                        break  # Immediately move to next non-exhausted model
                     if any(
                         code in msg
                         for code in (
@@ -518,11 +532,13 @@ class LLMClient:
                             "ReadTimeout",
                         )
                     ):
+                        if m != candidates[-1] and "429" not in msg:
+                            break  # Quick failover on transient server stall
                         m_delay = re.search(r"retry in (\d+(?:\.\d+)?)s", msg, re.I)
                         if m_delay:
-                            sleep_s = min(70.0, float(m_delay.group(1)) + 2.0)
+                            sleep_s = min(65.0, float(m_delay.group(1)) + 2.0)
                         else:
-                            sleep_s = min(60.0, 5.0 * (attempt + 1))
+                            sleep_s = min(45.0, 5.0 * (attempt + 1))
                         time.sleep(sleep_s)
                         continue
                     raise

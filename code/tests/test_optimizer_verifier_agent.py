@@ -20,7 +20,7 @@ from agent.constraint_extractor import (  # noqa: E402
     VariantEconomicsOverride,
     compute_test_feasibility,
 )
-from agent.planner import AgentSynthesisOutput, CampaignAgentPlanner, EvidenceRefItem  # noqa: E402
+from agent.planner import AgentSynthesisOutput, CampaignAgentPlanner, ComparisonItem, EvidenceRefItem  # noqa: E402
 from agent.reasoning import LLMClient, UsageTracker  # noqa: E402
 from agent.verifier import verify_case_plan  # noqa: E402
 from config import DATASET_DIR, ModelConfig  # noqa: E402
@@ -261,6 +261,106 @@ def test_verifier_catches_leakage_and_budget_errors() -> None:
     assert any("Fabricated or unretrieved comparison_id" in e for e in rep.errors)
 
 
+def test_verifier_catches_contradictory_rationale_missing_test_and_bad_arms() -> None:
+    from agent.allocation_optimizer import CandidatePlacement
+
+    req = MarketingRequest(
+        case_id="c_qual",
+        campaign_id="campaign_30",
+        question="Book eligible variant and write a testable copy sentence.",
+        as_of="2026-11-22",
+        decision_deadline="2026-11-25",
+        budget_usd=171.0,
+        objective="cost_per_outcome",
+        success_event="wf",
+        outcome_value_usd=None,
+        incentive_cost_usd=None,
+        secondary_metric="verify_rate",
+        secondary_operator=">=",
+        secondary_limit_pct=94.0,
+    )
+    cand = CandidatePlacement(
+        ad_id="ad_139",
+        scope_id="s1",
+        scope_eligible=True,
+        scope_cap_usd=171.0,
+        ad_cap_usd=65.0,
+        remaining_capacity=None,
+        effective_cap_usd=65.0,
+        primary_value=4.0,
+        primary_status="confirmed",
+        secondary_value=94.0,
+        secondary_status="confirmed",
+        secondary_meets_limit=True,
+        spend_usd=80.0,
+        qualifying_outcomes=20,
+        score_per_dollar=0.25,
+        is_eligible_for_funding=True,
+    )
+    # Case A: Contradictory rationale claiming full budget $171 unallocated + ad_139 fails threshold
+    bad_rat_plan = {
+        "case_id": "c_qual",
+        "allocations_json": json.dumps([{"ad_variant_id": "ad_139", "scope": {"scope_id": "s1"}, "allocation_usd": 65}]),
+        "unallocated_budget_usd": 106,
+        "decision_metrics_json": "[]",
+        "creative_recommendations_json": "[]",
+        "comparisons_json": "[]",
+        "evidence_refs_json": json.dumps([{"source_id": "c_qual", "detail": "request"}]),
+        "rationale": "Under strict rules, ad_139 fails the quality threshold, leaving the total campaign budget of USD 171.0 unallocated.",
+    }
+    rep_a = verify_case_plan(
+        request=req,
+        plan=bad_rat_plan,
+        candidates=[cand],
+        retrieved_source_ids={"c_qual"},
+        excluded_source_ids=set(),
+        scopes=[{"scope_id": "s1", "eligible": 1, "max_spend_usd": 171.0}],
+        delivered_ad_ids={"ad_139", "ad_142"},
+        proposed_test_requested=True,
+        creative_edit_requested=True,
+    )
+    assert not rep_a.passed
+    assert any("Rationale claims full budget $171" in e for e in rep_a.errors)
+    assert any("Rationale claims funded ad 'ad_139' fails" in e for e in rep_a.errors)
+    assert any("must include a status='proposed' comparison" in e for e in rep_a.errors)
+    assert any("creative_recommendations_json must include" in e for e in rep_a.errors)
+
+    # Case B: Proposed test arms citing undelivered archive ad_140 or bare ad IDs
+    bad_arms_plan = {
+        "case_id": "c_qual",
+        "allocations_json": json.dumps([{"ad_variant_id": "ad_139", "scope": {"scope_id": "s1"}, "allocation_usd": 65}]),
+        "unallocated_budget_usd": 106,
+        "decision_metrics_json": "[]",
+        "creative_recommendations_json": json.dumps([{"ad_variant_id": "ad_139", "element": "copy", "proposed_change": "Clarify check."}]),
+        "comparisons_json": json.dumps([
+            {
+                "status": "proposed",
+                "comparison_id": None,
+                "arms": ["ad_139", "ad_140"],
+                "varied": ["copy"],
+                "held_fixed": ["audience"],
+                "decision_rule": "Switch if verified rate >= 94% and lower CPO.",
+            }
+        ]),
+        "evidence_refs_json": json.dumps([{"source_id": "c_qual", "detail": "request"}]),
+        "rationale": "Allocated $65 to ad_139 (94.0% >= 94.0%), leaving $106 unallocated.",
+    }
+    rep_b = verify_case_plan(
+        request=req,
+        plan=bad_arms_plan,
+        candidates=[cand],
+        retrieved_source_ids={"c_qual"},
+        excluded_source_ids=set(),
+        scopes=[{"scope_id": "s1", "eligible": 1, "max_spend_usd": 171.0}],
+        delivered_ad_ids={"ad_139", "ad_142"},
+        proposed_test_requested=True,
+        creative_edit_requested=True,
+    )
+    assert not rep_b.passed
+    assert any("references undelivered ad(s) ['ad_140']" in e for e in rep_b.errors)
+    assert any("bare ad IDs" in e for e in rep_b.errors)
+
+
 class _MockLLMClient(LLMClient):
     """Test double simulating structured outputs, tool calling, and media inspection without live API."""
 
@@ -296,13 +396,22 @@ class _MockLLMClient(LLMClient):
         self.tracker.record(case_id, purpose, "mock", f"mock-{tier}", 500, 150)
 
         out = AgentSynthesisOutput(
-            creative_recommendations=[],
-            comparisons=[],
+            rationale="Booked eligible cleared variant within secondary limit and left remaining funds unallocated.",
             evidence_refs=[
                 EvidenceRefItem(source_id=case_id, detail=f"Brief checked: {brief['campaign_id']}"),
                 EvidenceRefItem(source_id="ad_13", detail=f"Creative checked: {creative['media_type']}"),
             ],
-            rationale="Booked eligible cleared variant within secondary limit and left remaining funds unallocated.",
+            comparisons=[
+                ComparisonItem(
+                    status="proposed",
+                    comparison_id=None,
+                    arms=["Current ad_13 opening", "ad_13 opening with phone shot first"],
+                    varied=["opening shot"],
+                    held_fixed=["copy", "CTA", "audience", "placement"],
+                    decision_rule="Switch if cost per outcome improves and 7-day uninstalls stay <= 10%.",
+                )
+            ],
+            creative_recommendations=[],
         )
         return out, trace
 
