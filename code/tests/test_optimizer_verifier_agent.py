@@ -175,6 +175,42 @@ def test_optimizer_mutually_exclusive_reservation_and_test_timing() -> None:
     assert feas["fits_deadline"] is True
 
 
+def test_cost_per_outcome_ignores_spurious_mutually_exclusive_flag() -> None:
+    req = MarketingRequest(
+        case_id="c_cpo",
+        campaign_id="campaign_30",
+        question="Book up to cap",
+        as_of="2026-11-22",
+        decision_deadline="2026-11-25",
+        budget_usd=150.0,
+        objective="cost_per_outcome",
+        success_event="wf",
+        outcome_value_usd=None,
+        incentive_cost_usd=None,
+        secondary_metric="fail_rate",
+        secondary_operator="<=",
+        secondary_limit_pct=6.0,
+    )
+    scopes = [{"scope_id": "s1", "eligible": 1, "max_spend_usd": 150.0}]
+    d1 = [{"delivery_id": "d1", "scope_id": "s1", "delivery_date": "2026-11-10", "impressions": 1000, "clicks": 50, "interactions": None, "video_starts": None, "spend_usd": 80.0, "ad_id": "ad_139"}]
+    out_snaps = {("d1", "wf"): {"report_id": "o1", "delivery_id": "d1", "event": "wf", "stage": "outcome", "count": 19, "reported_on": "2026-11-15", "settles_on": None, "measurement_definition": None, "snapshot_status": "confirmed"}}
+    sec_snaps = {("d1", "fail_rate"): {"report_id": "sr1", "delivery_id": "d1", "metric": "fail_rate", "numerator": 1, "denominator": 20, "window_days": 3, "reported_on": "2026-11-15", "settles_on": None, "snapshot_status": "confirmed"}}
+    res_lim, _ = resolve_ad_limits_at_cutoff(
+        [{"limit_id": "l1", "scope_id": "s1", "ad_id": "ad_139", "max_spend_usd": 120.0, "remaining_capacity": None, "effective_on": "2026-11-20", "reported_on": "2026-11-20", "reason": "Signed cap"}],
+        req.as_of,
+        req.decision_deadline,
+    )
+    spurious = ExtractedConstraints(
+        mutually_exclusive_reservations=True,
+        variant_economics=[VariantEconomicsOverride(ad_id="ad_139", scope_id="s1", reservation_price_usd=120.0, is_full_budget_alternative=True)],
+    )
+    metrics = [compute_ad_scope_metrics(req, "ad_139", "s1", d1, out_snaps, sec_snaps)]
+    cands = evaluate_candidates(req, scopes, metrics, res_lim, spurious)
+    opt = optimize_allocations(req, cands, mutually_exclusive_reservations=True)
+    assert opt["allocations"] == [{"ad_variant_id": "ad_139", "scope": {"scope_id": "s1"}, "allocation_usd": 120}]
+    assert opt["unallocated_budget_usd"] == 30
+
+
 def test_verifier_catches_leakage_and_budget_errors() -> None:
     req = MarketingRequest(
         case_id="c_ver",
@@ -197,7 +233,16 @@ def test_verifier_catches_leakage_and_budget_errors() -> None:
         "unallocated_budget_usd": 50,  # Wrong: 60 + 50 != 100
         "decision_metrics_json": "[]",
         "creative_recommendations_json": "[]",
-        "comparisons_json": "[]",
+        "comparisons_json": json.dumps([
+            {
+                "status": "analyzed",
+                "comparison_id": "comparison_fake_123",
+                "arms": ["a1", "a2"],
+                "varied": ["x"],
+                "held_fixed": ["y"],
+                "finding": "fake",
+            }
+        ]),
         "evidence_refs_json": json.dumps([{"source_id": "outcome-report_999", "detail": "future leak"}]),
         "rationale": "test",
     }
@@ -213,6 +258,7 @@ def test_verifier_catches_leakage_and_budget_errors() -> None:
     assert any("LEAKAGE DETECTED" in e for e in rep.errors)
     assert any("Budget mismatch" in e for e in rep.errors)
     assert any("ineligible scope" in e for e in rep.errors)
+    assert any("Fabricated or unretrieved comparison_id" in e for e in rep.errors)
 
 
 class _MockLLMClient(LLMClient):
@@ -302,6 +348,7 @@ def test_evaluator_writes_reports_and_refuses_empty_telemetry(tmp_path: Path) ->
         evaluate_csv(
             split="sample",
             csv_path=sample_csv,
+            traces_path=tmp_path / "no_traces.jsonl",
             usage_json_path=empty_usage,
             eval_md_path=tmp_path / "eval.md",
             usage_md_path=tmp_path / "usage.md",
@@ -341,6 +388,7 @@ def test_evaluator_writes_reports_and_refuses_empty_telemetry(tmp_path: Path) ->
     res = evaluate_csv(
         split="sample",
         csv_path=sample_csv,
+        traces_path=tmp_path / "no_traces.jsonl",
         usage_json_path=valid_usage,
         eval_md_path=tmp_path / "eval.md",
         usage_md_path=tmp_path / "usage.md",

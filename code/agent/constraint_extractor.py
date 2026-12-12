@@ -113,12 +113,17 @@ class ConstraintExtractor:
         "You extract exact structured business rules from a marketing request, its campaign brief, "
         "ad_limits.reason texts, and outcome measurement definitions. "
         "Read carefully for: (1) variant-specific signed contribution values or reservation prices; "
-        "(2) mutually exclusive full-budget reservations and floor-rounded projection rules; "
-        "(3) A/B test pricing (per-arm media floor/cost, one-time setup/readout fee), sample size per arm, "
-        "available pool per arm, daily cap per arm, test slot start date (YYYY-MM-DD), review days, and result deadline (YYYY-MM-DD); "
-        "(4) image crop restrictions (e.g. top 76% of height); (5) creative inspection or peer ad needs; "
-        "(6) complexity_tier ('complex' if any of 1-5, partial exports, creative generation, or confounded A/B tests apply, else 'routine'). "
-        "Do NOT invent values that are absent from the provided text."
+        "(2) mutually_exclusive_reservations and is_full_budget_alternative: ONLY set true when request.objective == 'net_value' "
+        "AND the request explicitly states that candidate bookings are mutually exclusive full-budget alternatives (e.g. 'use at most one'); "
+        "NEVER set true for cost_per_outcome or standard multi-market cap/spending-order allocations; "
+        "(3) A/B test pricing: put per-arm media cost (e.g. '$25 per arm', '$25 for each arm') in arm_media_cost_usd (NOT setup_fee_usd), "
+        "put ONLY explicit one-time readout/setup charges in setup_fee_usd (0.0 if none), leave arm_media_cost_usd null if unstated; "
+        "extract sample size per arm, available pool per arm, daily cap per arm, test slot start date (YYYY-MM-DD), review days, and result deadline (YYYY-MM-DD, ONLY if explicitly stated for the test result); "
+        "(4) image crop restrictions (e.g. top 76% of height); "
+        "(5) needs_creative_inspection: set true ONLY when the question asks about visuals/images/videos/timestamps/opening shots/copy edits/new creative briefs, "
+        "peer creatives, image crops, or creative-market/language mismatches (false for pure numeric/allocation queries); "
+        "(6) complexity_tier ('complex' if net_value projections, variant-specific pricing, test proposals/timing, creative inspection/edits, peer benchmarks, partial exports, or A/B confounding apply, else 'routine'). "
+        "Do NOT invent or guess prices, dates, or values absent from the provided text."
     )
 
     def __init__(self, llm_client: LLMClient) -> None:

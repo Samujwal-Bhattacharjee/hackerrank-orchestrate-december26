@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import threading
 import time
+from collections import deque
 from dataclasses import asdict, dataclass, field
 from typing import Any, Callable, Optional, Type, TypeVar
 
@@ -36,6 +38,7 @@ class ModelCallRecord:
     model: str
     input_tokens: int
     output_tokens: int
+    thoughts_tokens: int
     cached_tokens: int
     cost_usd: float
     latency_s: float
@@ -58,8 +61,10 @@ class UsageTracker:
         output_tokens: int,
         cached_tokens: int = 0,
         latency_s: float = 0.0,
+        thoughts_tokens: int = 0,
     ) -> None:
-        cost = estimate_cost_usd(model, input_tokens, output_tokens)
+        billed_output = int(output_tokens) + int(thoughts_tokens)
+        cost = estimate_cost_usd(model, input_tokens, billed_output)
         with self._lock:
             self.calls.append(
                 ModelCallRecord(
@@ -68,7 +73,8 @@ class UsageTracker:
                     provider=provider,
                     model=model,
                     input_tokens=int(input_tokens),
-                    output_tokens=int(output_tokens),
+                    output_tokens=billed_output,
+                    thoughts_tokens=int(thoughts_tokens),
                     cached_tokens=int(cached_tokens),
                     cost_usd=cost,
                     latency_s=round(latency_s, 3),
@@ -130,12 +136,39 @@ def load_system_prompt() -> str:
     return path.read_text(encoding="utf-8")
 
 
+class _SlidingWindowRateLimiter:
+    """Thread-safe per-model sliding-window RPM limiter to avoid free-tier 429 bursts."""
+
+    def __init__(self, max_rpm: int, window_s: float = 62.0) -> None:
+        self.max_rpm = max_rpm
+        self.window_s = window_s
+        self._lock = threading.Lock()
+        self._buckets: dict[str, deque[float]] = {}
+
+    def acquire(self, model: str) -> None:
+        if self.max_rpm <= 0:
+            return
+        while True:
+            wait_s = 0.0
+            with self._lock:
+                now = time.monotonic()
+                q = self._buckets.setdefault(model, deque())
+                while q and (now - q[0]) >= self.window_s:
+                    q.popleft()
+                if len(q) < self.max_rpm:
+                    q.append(now)
+                    return
+                wait_s = max(0.2, self.window_s - (now - q[0]) + 0.1)
+            time.sleep(wait_s)
+
+
 class LLMClient:
     """Configurable multi-provider LLM client with structured outputs, vision, and tool calling."""
 
     def __init__(self, config: ModelConfig, tracker: UsageTracker | None = None) -> None:
         self.config = config
         self.tracker = tracker or UsageTracker()
+        self._rate_limiter = _SlidingWindowRateLimiter(config.rpm_limit_per_model)
         self.api_key = os.environ.get(config.api_key_env, "").strip()
         if not self.api_key:
             raise RuntimeError(
@@ -161,43 +194,57 @@ class LLMClient:
     ) -> TModel:
         """Invoke the configured LLM and parse a strict Pydantic structured output."""
         model = self._select_model(tier)
-        t0 = time.perf_counter()
-        if self.config.provider == "gemini":
-            raw_text, in_tok, out_tok, cached_tok = self._call_gemini_structured(
-                model=model,
-                system_prompt=system_prompt,
-                user_prompt=user_prompt,
-                schema=schema,
-            )
-        elif self.config.provider in ("openai", "openrouter"):
-            raw_text, in_tok, out_tok, cached_tok = self._call_openai_structured(
-                model=model,
-                system_prompt=system_prompt,
-                user_prompt=user_prompt,
-                schema=schema,
-            )
-        elif self.config.provider == "anthropic":
-            raw_text, in_tok, out_tok, cached_tok = self._call_anthropic_structured(
-                model=model,
-                system_prompt=system_prompt,
-                user_prompt=user_prompt,
-                schema=schema,
-            )
-        else:
-            raise ValueError(f"Unsupported LLM provider: {self.config.provider}")
+        last_err: Exception | None = None
+        for attempt in range(2):
+            cur_model = model if attempt == 0 else self.config.fast_model
+            t0 = time.perf_counter()
+            if self.config.provider == "gemini":
+                raw_text, in_tok, out_tok, thoughts_tok, cached_tok, actual_model = self._call_gemini_structured(
+                    model=cur_model,
+                    system_prompt=system_prompt,
+                    user_prompt=user_prompt,
+                    schema=schema,
+                )
+            elif self.config.provider in ("openai", "openrouter"):
+                raw_text, in_tok, out_tok, cached_tok = self._call_openai_structured(
+                    model=cur_model,
+                    system_prompt=system_prompt,
+                    user_prompt=user_prompt,
+                    schema=schema,
+                )
+                thoughts_tok = 0
+                actual_model = cur_model
+            elif self.config.provider == "anthropic":
+                raw_text, in_tok, out_tok, cached_tok = self._call_anthropic_structured(
+                    model=cur_model,
+                    system_prompt=system_prompt,
+                    user_prompt=user_prompt,
+                    schema=schema,
+                )
+                thoughts_tok = 0
+                actual_model = cur_model
+            else:
+                raise ValueError(f"Unsupported LLM provider: {self.config.provider}")
 
-        self.tracker.record(
-            case_id=case_id,
-            purpose=purpose,
-            provider=self.config.provider,
-            model=model,
-            input_tokens=in_tok,
-            output_tokens=out_tok,
-            cached_tokens=cached_tok,
-            latency_s=time.perf_counter() - t0,
-        )
-        data = json.loads(raw_text)
-        return schema.model_validate(data)
+            self.tracker.record(
+                case_id=case_id,
+                purpose=purpose if attempt == 0 else f"{purpose}_json_retry",
+                provider=self.config.provider,
+                model=actual_model,
+                input_tokens=in_tok,
+                output_tokens=out_tok,
+                cached_tokens=cached_tok,
+                latency_s=time.perf_counter() - t0,
+                thoughts_tokens=thoughts_tok,
+            )
+            try:
+                data = json.loads(_extract_json_object(raw_text), strict=False)
+                return schema.model_validate(data)
+            except Exception as exc:
+                last_err = exc
+                continue
+        assert last_err is not None
+        raise last_err
 
     def run_tool_loop(
         self,
@@ -283,7 +330,11 @@ class LLMClient:
         ]
         if crop_top_pct is not None:
             prompt_parts.append(
-                f"IMPORTANT: These images have been cropped to the top {crop_top_pct:.1f}% of height per placement rules. Describe ONLY what is visible in the cropped render."
+                f"IMPORTANT: These images have been cropped to the top {crop_top_pct:.1f}% of height per placement rules. Describe ONLY what is visible in the cropped render and explain what was cropped out in crop_impact_notes."
+            )
+        else:
+            prompt_parts.append(
+                "No crop was applied (full image/video): set crop_impact_notes to null (do NOT mention cropping of external CTA buttons)."
             )
         if video_segments:
             prompt_parts.append(
@@ -302,7 +353,7 @@ class LLMClient:
             from google import genai
             from google.genai import types
 
-            client = genai.Client(api_key=self.api_key)
+            client = self._new_gemini_client()
             contents: list[Any] = [prompt_text]
             for att in attachments:
                 contents.append(att["label"])
@@ -312,26 +363,31 @@ class LLMClient:
                         mime_type=att["mime_type"],
                     )
                 )
-            resp = client.models.generate_content(
+            resp = self._gemini_generate_with_fallback(
+                client=client,
                 model=model,
                 contents=contents,
                 config=types.GenerateContentConfig(
                     temperature=0.0,
+                    max_output_tokens=2048,
                     response_mime_type="application/json",
+                    automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
                 ),
             )
             usage = resp.usage_metadata
+            actual_model = getattr(resp, "model_version", None) or model
             self.tracker.record(
                 case_id=case_id,
                 purpose="inspect_creative",
                 provider="gemini",
-                model=model,
+                model=actual_model,
                 input_tokens=getattr(usage, "prompt_token_count", 0) or 0,
                 output_tokens=getattr(usage, "candidates_token_count", 0) or 0,
                 cached_tokens=getattr(usage, "cached_content_token_count", 0) or 0,
                 latency_s=time.perf_counter() - t0,
+                thoughts_tokens=getattr(usage, "thoughts_token_count", 0) or 0,
             )
-            return json.loads(resp.text)
+            return json.loads(_extract_json_object(resp.text))
 
         if self.config.provider in ("openai", "openrouter"):
             content_blocks: list[dict[str, Any]] = [{"type": "text", "text": prompt_text}]
@@ -419,29 +475,91 @@ class LLMClient:
             resp.raise_for_status()
             return resp.json()
 
-    def _call_gemini_structured(
-        self, model: str, system_prompt: str, user_prompt: str, schema: Type[TModel]
-    ) -> tuple[str, int, int, int]:
+    def _new_gemini_client(self) -> Any:
         from google import genai
         from google.genai import types
 
-        client = genai.Client(api_key=self.api_key)
-        resp = client.models.generate_content(
-            model=model,
-            contents=user_prompt,
-            config=types.GenerateContentConfig(
-                system_instruction=system_prompt,
-                temperature=self.config.temperature,
-                response_mime_type="application/json",
-                response_schema=schema,
+        return genai.Client(
+            api_key=self.api_key,
+            http_options=types.HttpOptions(
+                timeout=90_000,
+                retry_options=types.HttpRetryOptions(attempts=1),
             ),
         )
+
+    def _gemini_generate_with_fallback(
+        self, client: Any, model: str, contents: Any, config: Any
+    ) -> Any:
+        candidates = [model]
+        if self.config.fast_model not in candidates:
+            candidates.append(self.config.fast_model)
+        last_exc: Exception | None = None
+        for m in candidates:
+            for attempt in range(6):
+                self._rate_limiter.acquire(m)
+                try:
+                    return client.models.generate_content(model=m, contents=contents, config=config)
+                except Exception as exc:
+                    last_exc = exc
+                    msg = str(exc)
+                    if any(
+                        code in msg
+                        for code in (
+                            "503",
+                            "504",
+                            "502",
+                            "500",
+                            "429",
+                            "UNAVAILABLE",
+                            "DEADLINE_EXCEEDED",
+                            "RESOURCE_EXHAUSTED",
+                            "INTERNAL",
+                            "timed out",
+                            "ReadTimeout",
+                        )
+                    ):
+                        m_delay = re.search(r"retry in (\d+(?:\.\d+)?)s", msg, re.I)
+                        if m_delay:
+                            sleep_s = min(70.0, float(m_delay.group(1)) + 2.0)
+                        else:
+                            sleep_s = min(60.0, 5.0 * (attempt + 1))
+                        time.sleep(sleep_s)
+                        continue
+                    raise
+        assert last_exc is not None
+        raise last_exc
+
+    def _call_gemini_structured(
+        self, model: str, system_prompt: str, user_prompt: str, schema: Type[TModel]
+    ) -> tuple[str, int, int, int, int, str]:
+        from google.genai import types
+
+        client = self._new_gemini_client()
+        cfg_kwargs: dict[str, Any] = {
+            "system_instruction": system_prompt,
+            "temperature": self.config.temperature,
+            "max_output_tokens": 3072,
+            "response_mime_type": "application/json",
+            "response_schema": schema,
+            "automatic_function_calling": types.AutomaticFunctionCallingConfig(disable=True),
+        }
+        if model != self.config.fast_model:
+            cfg_kwargs["thinking_config"] = types.ThinkingConfig(thinking_budget=512)
+        resp = self._gemini_generate_with_fallback(
+            client=client,
+            model=model,
+            contents=user_prompt,
+            config=types.GenerateContentConfig(**cfg_kwargs),
+        )
         usage = resp.usage_metadata
+        actual_model = getattr(resp, "model_version", None) or model
         return (
             resp.text,
             getattr(usage, "prompt_token_count", 0) or 0,
             getattr(usage, "candidates_token_count", 0) or 0,
+            getattr(usage, "thoughts_token_count", 0) or 0,
             getattr(usage, "cached_content_token_count", 0) or 0,
+            actual_model,
         )
 
     def _call_openai_structured(
@@ -525,42 +643,58 @@ class LLMClient:
         steps_limit: int,
         trace: list[dict[str, Any]],
     ) -> tuple[TModel, list[dict[str, Any]]]:
-        from google import genai
         from google.genai import types
 
-        client = genai.Client(api_key=self.api_key)
-        func_decls = [
-            types.FunctionDeclaration(
-                name=t["name"],
-                description=t["description"],
-                parameters=t["parameters"],
-            )
-            for t in tool_schemas
-        ]
+        client = self._new_gemini_client()
+        func_decls = []
+        for t in tool_schemas:
+            params = t.get("parameters") or {}
+            if params.get("properties"):
+                func_decls.append(
+                    types.FunctionDeclaration(
+                        name=t["name"],
+                        description=t["description"],
+                        parameters=params,
+                    )
+                )
+            else:
+                func_decls.append(
+                    types.FunctionDeclaration(
+                        name=t["name"],
+                        description=t["description"],
+                    )
+                )
         gemini_tools = [types.Tool(function_declarations=func_decls)]
         contents: list[Any] = [types.Content(role="user", parts=[types.Part.from_text(text=user_prompt)])]
 
+        # Use fast_model for lightweight tool-dispatch steps; route final synthesis to requested tier
+        step_model = self.config.fast_model
         for step in range(steps_limit):
             t0 = time.perf_counter()
-            resp = client.models.generate_content(
-                model=model,
+            resp = self._gemini_generate_with_fallback(
+                client=client,
+                model=step_model,
                 contents=contents,
                 config=types.GenerateContentConfig(
                     system_instruction=system_prompt,
                     temperature=self.config.temperature,
+                    max_output_tokens=2048,
                     tools=gemini_tools,
+                    automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
                 ),
             )
             usage = resp.usage_metadata
+            actual_model = getattr(resp, "model_version", None) or model
             self.tracker.record(
                 case_id=case_id,
                 purpose=f"{purpose}_step_{step}",
                 provider="gemini",
-                model=model,
+                model=actual_model,
                 input_tokens=getattr(usage, "prompt_token_count", 0) or 0,
                 output_tokens=getattr(usage, "candidates_token_count", 0) or 0,
                 cached_tokens=getattr(usage, "cached_content_token_count", 0) or 0,
                 latency_s=time.perf_counter() - t0,
+                thoughts_tokens=getattr(usage, "thoughts_token_count", 0) or 0,
             )
             candidate_content = resp.candidates[0].content
             contents.append(candidate_content)
@@ -583,39 +717,69 @@ class LLMClient:
             contents.append(types.Content(role="user", parts=fn_parts))
 
         # Final structured extraction pass grounded in the full tool-populated conversation
-        t0 = time.perf_counter()
         contents.append(
             types.Content(
                 role="user",
                 parts=[
                     types.Part.from_text(
-                        text="Now produce the final validated JSON output strictly matching the required schema."
+                        text="Now produce the final validated JSON output strictly matching the required schema. Ensure all strings are properly JSON-escaped."
                     )
                 ],
             )
         )
-        final_resp = client.models.generate_content(
-            model=model,
-            contents=contents,
-            config=types.GenerateContentConfig(
-                system_instruction=system_prompt,
-                temperature=self.config.temperature,
-                response_mime_type="application/json",
-                response_schema=final_schema,
-            ),
-        )
-        usage = final_resp.usage_metadata
-        self.tracker.record(
-            case_id=case_id,
-            purpose=f"{purpose}_final",
-            provider="gemini",
-            model=model,
-            input_tokens=getattr(usage, "prompt_token_count", 0) or 0,
-            output_tokens=getattr(usage, "candidates_token_count", 0) or 0,
-            cached_tokens=getattr(usage, "cached_content_token_count", 0) or 0,
-            latency_s=time.perf_counter() - t0,
-        )
-        return final_schema.model_validate(json.loads(final_resp.text)), trace
+        final_cfg: dict[str, Any] = {
+            "system_instruction": system_prompt,
+            "temperature": self.config.temperature,
+            "max_output_tokens": 3072,
+            "response_mime_type": "application/json",
+            "response_schema": final_schema,
+            "automatic_function_calling": types.AutomaticFunctionCallingConfig(disable=True),
+        }
+        last_exc: Exception | None = None
+        for attempt in range(3):
+            cur_model = model if attempt == 0 else (self.config.strong_model if attempt == 1 else self.config.fast_model)
+            cur_cfg = dict(final_cfg)
+            if cur_model == self.config.fast_model:
+                cur_cfg.pop("thinking_config", None)
+            else:
+                cur_cfg["thinking_config"] = types.ThinkingConfig(thinking_budget=512)
+            t0 = time.perf_counter()
+            final_resp = self._gemini_generate_with_fallback(
+                client=client,
+                model=cur_model,
+                contents=contents,
+                config=types.GenerateContentConfig(**cur_cfg),
+            )
+            usage = final_resp.usage_metadata
+            actual_model = getattr(final_resp, "model_version", None) or cur_model
+            self.tracker.record(
+                case_id=case_id,
+                purpose=f"{purpose}_final" if attempt == 0 else f"{purpose}_final_retry_{attempt}",
+                provider="gemini",
+                model=actual_model,
+                input_tokens=getattr(usage, "prompt_token_count", 0) or 0,
+                output_tokens=getattr(usage, "candidates_token_count", 0) or 0,
+                cached_tokens=getattr(usage, "cached_content_token_count", 0) or 0,
+                latency_s=time.perf_counter() - t0,
+                thoughts_tokens=getattr(usage, "thoughts_token_count", 0) or 0,
+            )
+            try:
+                parsed = json.loads(_extract_json_object(final_resp.text), strict=False)
+                return final_schema.model_validate(parsed), trace
+            except Exception as exc:
+                last_exc = exc
+                contents.append(
+                    types.Content(
+                        role="user",
+                        parts=[
+                            types.Part.from_text(
+                                text=f"Previous JSON output failed to parse ({exc}). Output strictly valid RFC-8259 JSON matching the schema."
+                            )
+                        ],
+                    )
+                )
+        assert last_exc is not None
+        raise last_exc
 
     def _openai_tool_loop(
         self,

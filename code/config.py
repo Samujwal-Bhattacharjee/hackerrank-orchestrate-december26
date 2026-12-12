@@ -56,6 +56,13 @@ OUTPUT_COLUMNS = [
 # USD per 1M tokens (input, output) for usage_report.md cost estimation.
 # Values can be overridden via environment variables if using custom pricing.
 MODEL_PRICING_PER_1M_USD: dict[str, tuple[float, float]] = {
+    "gemini-3.5-flash-lite": (0.10, 0.40),
+    "gemini-3.1-flash-lite": (0.10, 0.40),
+    "gemini-flash-lite-latest": (0.10, 0.40),
+    "gemini-3.5-flash": (0.30, 2.50),
+    "gemini-3.6-flash": (0.30, 2.50),
+    "gemini-flash-latest": (0.30, 2.50),
+    "gemini-3.8-flash": (0.30, 2.50),
     "gemini-2.5-flash": (0.30, 2.50),
     "gemini-2.5-flash-lite": (0.10, 0.40),
     "gemini-2.5-pro": (1.25, 10.00),
@@ -79,9 +86,10 @@ class ModelConfig:
     vision_model: str
     base_url: Optional[str] = None
     temperature: float = 0.0
-    max_agent_steps: int = 8
+    max_agent_steps: int = 3
     max_repair_attempts: int = 2
     request_timeout_s: float = 90.0
+    rpm_limit_per_model: int = 12
 
 
 def load_env_if_present() -> None:
@@ -122,7 +130,7 @@ def get_model_config() -> Optional[ModelConfig]:
         return None
 
     defaults = {
-        "gemini": ("gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.5-flash", None),
+        "gemini": ("gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.5-flash-lite", None),
         "openai": ("gpt-4.1-mini", "gpt-4.1", "gpt-4.1-mini", "https://api.openai.com/v1"),
         "openrouter": (
             "google/gemini-2.5-flash",
@@ -148,8 +156,9 @@ def get_model_config() -> Optional[ModelConfig]:
         vision_model=os.environ.get("LLM_VISION_MODEL", vis_def).strip() or vis_def,
         base_url=os.environ.get("LLM_BASE_URL", url_def or "").strip() or url_def,
         temperature=float(os.environ.get("LLM_TEMPERATURE", "0.0")),
-        max_agent_steps=int(os.environ.get("LLM_MAX_STEPS", "8")),
+        max_agent_steps=int(os.environ.get("LLM_MAX_STEPS", "3")),
         max_repair_attempts=int(os.environ.get("LLM_MAX_REPAIRS", "2")),
+        rpm_limit_per_model=int(os.environ.get("LLM_RPM_LIMIT", "12")),
     )
 
 

@@ -126,32 +126,38 @@ def evaluate_candidates(
         projection: Optional[dict[str, Any]] = None
         res_price: Optional[float] = None
 
-        if override and override.is_full_budget_alternative and override.reservation_price_usd:
-            res_price = float(override.reservation_price_usd)
+        if (
+            request.objective == "net_value"
+            and override
+            and override.is_full_budget_alternative
+            and override.reservation_price_usd
+        ):
             unit_val = (
                 override.outcome_value_usd
                 if override.outcome_value_usd is not None
-                else (request.outcome_value_usd or 0.0)
+                else request.outcome_value_usd
             )
-            inc_val = (
-                override.incentive_cost_usd
-                if override.incentive_cost_usd is not None
-                else (request.incentive_cost_usd or 0.0)
-            )
-            projection = project_full_budget_reservation(
-                historical_spend_usd=m["spend_usd"],
-                historical_outcomes=m["qualifying_outcomes"],
-                reservation_price_usd=res_price,
-                outcome_value_usd=unit_val,
-                incentive_cost_usd=inc_val,
-                floor_outcomes=override.floor_projected_outcomes,
-            )
-            net_v = projection.get("projected_net_value_usd")
-            if net_v is None or net_v <= 0:
-                reasons.append("non_positive_projected_net_value")
-            else:
-                score = float(net_v) / res_price
-        elif primary.value is not None:
+            if unit_val is not None and unit_val > 0:
+                res_price = float(override.reservation_price_usd)
+                inc_val = (
+                    override.incentive_cost_usd
+                    if override.incentive_cost_usd is not None
+                    else (request.incentive_cost_usd or 0.0)
+                )
+                projection = project_full_budget_reservation(
+                    historical_spend_usd=m["spend_usd"],
+                    historical_outcomes=m["qualifying_outcomes"],
+                    reservation_price_usd=res_price,
+                    outcome_value_usd=float(unit_val),
+                    incentive_cost_usd=inc_val,
+                    floor_outcomes=override.floor_projected_outcomes,
+                )
+                net_v = projection.get("projected_net_value_usd")
+                if net_v is None or net_v <= 0:
+                    reasons.append("non_positive_projected_net_value")
+                else:
+                    score = float(net_v) / res_price
+        if projection is None and primary.value is not None:
             if request.objective == "cost_per_outcome":
                 if float(primary.value) <= 0:
                     reasons.append("invalid_cost_per_outcome")
@@ -219,8 +225,10 @@ def optimize_allocations(
             "selected_candidates": [],
         }
 
-    # Mode 1: Mutually exclusive full-budget reservation bookings
-    if mutually_exclusive_reservations or any(c.reservation_price_usd is not None for c in eligible):
+    # Mode 1: Mutually exclusive full-budget reservation bookings (net_value full-budget alternatives only)
+    if request.objective == "net_value" and (
+        mutually_exclusive_reservations or any(c.reservation_price_usd is not None for c in eligible)
+    ):
         feasible = [
             c
             for c in eligible

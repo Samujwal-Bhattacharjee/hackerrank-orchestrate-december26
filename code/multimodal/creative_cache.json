@@ -1,0 +1,1876 @@
+{
+  "08d02f11cb52ac9dce6da9fce9ba23812b932fb6633b96cbd634d91009188d23::crop=full::0-3000,3000-4000,4000-7800,7800-10005": {
+    "visual_summary": "A 10-second vertical video ad for Starbucks Rewards showcasing a coffee break scenario. A smiling woman offers an iced green drink, followed by scenes of someone holding a smartphone with car keys, swirling coffee, an app pickup time selection screen, and ending with a call to download the app.",
+    "on_screen_text": [
+      "STARBUCKS REWARDS",
+      "[FUNKY MUSIC]",
+      "Coffee break?",
+      "Coffee break? We've got you.",
+      "Order ahead in the app",
+      "Pick the time that works for you",
+      "Pickup time",
+      "3–6 mins or schedule",
+      "ASAP in 3–6 mins",
+      "At participating stores. Restrictions apply. See Starbucks.com/rewards/terms for details.",
+      "Download the app and join"
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "00:00–00:03",
+        "scene_summary": "A woman smiling and holding out an iced green Starbucks drink with text 'Coffee break? We've got you.'",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:03–00:04",
+        "scene_summary": "Close-up of a person holding a smartphone and car keys outdoors with text 'Order ahead in the app'",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:04–00:07.8",
+        "scene_summary": "Macro shot of swirling coffee and foam, overlaying app UI for pickup time selection ('Pick the time that works for you')",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:07.8–00:10.0",
+        "scene_summary": "Coffee background with text 'Download the app and join' and terms & conditions at the bottom",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "en",
+    "detected_market_signals": [
+      "Starbucks Rewards branding",
+      "Convenience focus (Order ahead, pickup time 3-6 mins)",
+      "Mobile app adoption"
+    ],
+    "detected_incentives_or_offers": [],
+    "crop_impact_notes": null
+  },
+  "869e6a69e8571ad6eb748102ef91bf9dced9531971b6b808edfc743379d7406a::crop=full::": {
+    "visual_summary": "A 10-second vertical promotional video for Starbucks Rewards featuring holiday-themed drinks and ordering convenience. The video starts by showing a smartphone interface reviewing an order in the Starbucks app with festive holiday drink listings. It transitions through scenes displaying delicious seasonal beverages (iced drinks, hot cups with whipped cream) and eventually a snowman cookie on a silver platter, highlighting payment flexibility and earning rewards regardless of payment method.",
+    "on_screen_text": [
+      "STARBUCKS REWARDS",
+      "[HAPPY MUSIC]",
+      "Order in the app",
+      "Order in the app & pay your way",
+      "Pay with cash, card or the app",
+      "Whatever you use, earn Rewards",
+      "Must be a Starbucks Rewards member to earn benefits. At participating stores. Restrictions apply. See Starbucks.com/rewards/terms for program details."
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "0.0s - 1.2s",
+        "scene_summary": "Shows a smartphone screen displaying the Starbucks app interface with an order review page for holiday drinks against a cream background with gold star illustrations.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "1.2s - 2.8s",
+        "scene_summary": "The heading text updates to include '& pay your way' above the mobile app interface.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "2.8s - 4.8s",
+        "scene_summary": "Transition to close-up shots of holiday-themed Starbucks cups and iced beverages with whipped cream.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "4.8s - 6.8s",
+        "scene_summary": "Text changes to 'Pay with cash, card or the app' above the display of festive beverages.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "6.8s - 10.0s",
+        "scene_summary": "Shows holiday drinks alongside a snowman cookie on a silver tray with the text 'Whatever you use, earn Rewards' and terms and conditions.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "en",
+    "detected_market_signals": [
+      "Holiday / Winter season theme",
+      "Starbucks Rewards loyalty program",
+      "In-app mobile ordering and payment flexibility (cash, card, app)"
+    ],
+    "detected_incentives_or_offers": [
+      "Earn Starbucks Rewards on eligible orders"
+    ],
+    "crop_impact_notes": null
+  },
+  "08d02f11cb52ac9dce6da9fce9ba23812b932fb6633b96cbd634d91009188d23::crop=full::": {
+    "visual_summary": "A Starbucks video ad featuring a smiling woman holding a green iced beverage, transitioning to someone using their phone outside, and then close-up shots of coffee and the Starbucks Rewards app interface showing pickup times.",
+    "on_screen_text": [
+      "STARBUCKS REWARDS",
+      "[FUNKY MUSIC]",
+      "Coffee break?",
+      "We've got you.",
+      "Order ahead in the app",
+      "Pick the time that works for you",
+      "Pickup time",
+      "3-6 mins or schedule",
+      "ASAP in 3-6 mins",
+      "At participating stores. Restrictions apply. See Starbucks.com/rewards/terms for details.",
+      "Download the app and join"
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "0.0s - 2.5s",
+        "scene_summary": "A smiling woman holding a green iced beverage with text 'Coffee break? We've got you.'",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "2.5s - 5.0s",
+        "scene_summary": "Close-up of hands holding a smartphone with text 'Order ahead in the app'",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "5.0s - 7.5s",
+        "scene_summary": "Coffee background with app interface overlay showing pickup time options",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "7.5s - 10.0s",
+        "scene_summary": "Coffee background with text 'Download the app and join' and terms disclosure",
+        "cta_visible": true
+      }
+    ],
+    "detected_language": "en",
+    "detected_market_signals": [
+      "Starbucks Rewards branding",
+      "App ordering and scheduling features"
+    ],
+    "detected_incentives_or_offers": [],
+    "crop_impact_notes": null
+  },
+  "83c6a6d2a9d4afcc1fc16e1727ed7c1b2d18167623720097c9c91e581af98d2f::crop=full::": {
+    "visual_summary": "A close-up shot of a young man holding a Dunkin' breakfast sandwich in a branded wrapper in one hand and an iced coffee with a straw in the other hand, about to take a bite. The background appears to be an urban building facade.",
+    "on_screen_text": [
+      "trying Dunkin's $6 Meal Deal"
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "0s - end",
+        "scene_summary": "A young man showcasing a Dunkin' meal deal featuring a breakfast sandwich and an iced coffee.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "en",
+    "detected_market_signals": [
+      "Dunkin' branding",
+      "Influencer-style UGC content"
+    ],
+    "detected_incentives_or_offers": [
+      "$6 Meal Deal"
+    ],
+    "crop_impact_notes": null
+  },
+  "9cbb12cb2f6e639f51b6b21e70e61bf560bd34804bf26165ff4c13316f29eca5::crop=full::": {
+    "visual_summary": "An Apple holiday advertisement featuring three iPhones in colorful cases at the top, and an iPad with keyboard and an AirTag against dark green squares at the bottom, set against a light background with the text 'Give the gift of whoa!'.",
+    "on_screen_text": [
+      "Give the gift of whoa!"
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "0s - end",
+        "scene_summary": "Display of Apple products including iPhones, iPad, and AirTag with promotional holiday text.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "en",
+    "detected_market_signals": [
+      "Holiday gifting",
+      "Apple product ecosystem"
+    ],
+    "detected_incentives_or_offers": [],
+    "crop_impact_notes": null
+  },
+  "878f16afcef82c3dd2fd85f6b7746b0a410f691d714c8952da2b36ae4c7458c2::crop=full::": {
+    "visual_summary": "A product image featuring two white wireless earbuds against a plain white background. One earbud shows the internal mesh grille and sensor, while the other shows the stem with an 'R' indicator.",
+    "on_screen_text": [],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "0s - end",
+        "scene_summary": "Product display of white wireless earbuds on a white background.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "en",
+    "detected_market_signals": [
+      "Target branding context from ad copy",
+      "Apple brand product"
+    ],
+    "detected_incentives_or_offers": [],
+    "crop_impact_notes": "The image is centered on the product with ample white space, making it suitable for various aspect ratio crops."
+  },
+  "ed212e2f50c41f0e578bb2216f518f11baaf5faa44a54157422d616297410221::crop=full::": {
+    "visual_summary": "An advertisement featuring the Apple Watch Series 12 on a light background. Two views of the watch with dark brown metal mesh bands are shown; one displays the front screen with a heart rate interface showing 62 bpm, and the other shows the back sensor glowing green. Text at the top reads \"New\" and \"The most accurate heart rate sensing in a wearable.\" Fine print is visible at the bottom.",
+    "on_screen_text": [
+      "New",
+      "The most accurate heart rate sensing in a wearable.",
+      "62 bpm",
+      "WATCH SERIES 12",
+      "Apple Watch Series 12 requires iPhone 11 or later with iOS 27 or later. Apple-conducted study of heart rate accuracy, July-Aug. 2026, using wearables commercially available as of June 2026. Visit http://apple.com/HRAccuracy"
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "0s - end",
+        "scene_summary": "Static advertisement showcasing the Apple Watch Series 12 with heart rate feature highlighting accuracy.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "en",
+    "detected_market_signals": [
+      "Target",
+      "Target Circle Card"
+    ],
+    "detected_incentives_or_offers": [
+      "Save 5% with Target Circle Card"
+    ],
+    "crop_impact_notes": "The image captures the full creative vertical layout cleanly, showing all key headlines and disclaimers."
+  },
+  "a2df500572ea8c0ce9c336acfbc6d9ef93f4d2ad3a80897f7fb1cb822d1217c3::crop=full::": {
+    "visual_summary": "An advertisement showcasing multiple AirPods Max 2 headphones nested inside one another in a rainbow-like arrangement against a plain white background, with the Apple logo and text 'AirPods Max 2' centered near the top.",
+    "on_screen_text": [
+      "AirPods Max 2"
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "0s - end",
+        "scene_summary": "Display of nested AirPods Max 2 headphones in various color shades with the product title.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "en",
+    "detected_market_signals": [
+      "Apple branding",
+      "Product launch or feature showcase"
+    ],
+    "detected_incentives_or_offers": [],
+    "crop_impact_notes": "The vertical orientation focuses closely on the nested headphones product shot, leaving the bottom area blank where additional promotional text could be placed."
+  },
+  "08d02f11cb52ac9dce6da9fce9ba23812b932fb6633b96cbd634d91009188d23::crop=full::0-2033,2033-4033": {
+    "visual_summary": "A 10-second vertical video ad for Starbucks Rewards featuring a person holding an iced coffee drink, followed by close-ups of a mobile phone ordering interface, and macro shots of coffee swirling with milk over espresso. Text overlays emphasize quick coffee breaks and app ordering features.",
+    "on_screen_text": [
+      "STARBUCKS REWARDS",
+      "[FUNKY MUSIC]",
+      "Coffee break?",
+      "We've got you.",
+      "Order ahead in the app",
+      "Pick the time that works for you",
+      "Pickup time",
+      "3-6 mins or schedule",
+      "ASAP in 3-6 mins",
+      "At participating stores. Restrictions apply. See Starbucks.com/rewards/terms for details."
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "00:00-00:02",
+        "scene_summary": "A smiling woman holding up an iced Starbucks drink with green nail polish, introducing a coffee break.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:02-00:05",
+        "scene_summary": "Close-up of a hand holding a smartphone and car keys outdoors, promoting ordering ahead in the app.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:05-00:08",
+        "scene_summary": "Macro shot of coffee blending with milk, showing app pickup time selection options.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:08-00:10",
+        "scene_summary": "Close-up of swirling coffee texture with terms and conditions disclaimer at the bottom.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "en",
+    "detected_market_signals": [
+      "Starbucks Rewards branding",
+      "Mobile app ordering integration",
+      "Convenience focus for busy schedules"
+    ],
+    "detected_incentives_or_offers": [
+      "Choose a pickup time in 3-6 mins or schedule ahead"
+    ],
+    "crop_impact_notes": null
+  },
+  "869e6a69e8571ad6eb748102ef91bf9dced9531971b6b808edfc743379d7406a::crop=full::0-3100,3100-6400": {
+    "visual_summary": "A 10-second Starbucks promotional video featuring app ordering, payment methods, holiday beverages, and Starbucks Rewards integration.",
+    "on_screen_text": [
+      "STARBUCKS REWARDS",
+      "Order in the app",
+      "Order in the app & pay your way",
+      "Pay with cash, card or the app",
+      "Whatever you use, earn Rewards",
+      "Must be a Starbucks Rewards member to earn benefits. At participating stores. Restrictions apply. See Starbucks.com/rewards/terms for program details."
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "00:00-00:03",
+        "scene_summary": "Starts with a phone screen displaying the Starbucks app checkout view showing items like Iced Gingerbread Chai Latte and Iced Caffé Latte.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:03-00:06",
+        "scene_summary": "Transitions to holiday drinks in cups on display while emphasizing payment options.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:06-00:10",
+        "scene_summary": "Shows holiday drinks and a snowman cookie on a silver tray with messaging about earning rewards.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "en",
+    "detected_market_signals": [
+      "Holiday/winter promotional items (gingerbread drinks, snowman cookie)",
+      "Starbucks branding and rewards callout"
+    ],
+    "detected_incentives_or_offers": [
+      "Starbucks Rewards points/stars on eligible orders"
+    ],
+    "crop_impact_notes": null
+  },
+  "e47e8774b9d1cbdabbbac1aae158265b39e4bcfcf1b9834c13ca4d5617160b8f::crop=full::0-550,550-4700": {
+    "visual_summary": "A 6-second vertical video featuring a Cadbury Secret Santa postal service booth. A postal worker opens the booth window, holds up a sign that says 'Send a free gift secretly', and then closes the window at the end.",
+    "on_screen_text": [
+      "Cadbury Secret Santa Postal Service",
+      "Send a free gift secretly",
+      "UK 18+. Ends 20/12/2026. Daily redemption cap applies. Scan QR code. Max 1 bar p/mobile number. Visit - www.cadbury.co.uk/terms-and-conditions for full T&Cs + privacy notice."
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "00:00-00:00.6",
+        "scene_summary": "The purple shutter of the Cadbury Secret Santa Postal Service booth is closed.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:00.6-00:04.7",
+        "scene_summary": "A postal worker opens the window and holds up a purple sign saying 'Send a free gift secretly'.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:04.7-00:06.0",
+        "scene_summary": "The postal worker closes the shutter down again.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "en",
+    "detected_market_signals": [
+      "UK 18+ terms",
+      "Cadbury branding",
+      "Christmas Secret Santa theme"
+    ],
+    "detected_incentives_or_offers": [
+      "Send a free gift secretly",
+      "Free chocolate gift via QR code scan"
+    ],
+    "crop_impact_notes": null
+  },
+  "12af1ba85ebe371b4356165a317805f5e7af113a23e1a01d10037cc26efc2a16::crop=full::0-1080,1080-7860": {
+    "visual_summary": "A 15-second vertical video ad featuring a Cadbury Secret Santa Postal Service booth. A postal worker opens a shutter to reveal himself holding purple signs that display promotional messages about sending free secret gifts and looking out for posters, before closing the shutter at the end.",
+    "on_screen_text": [
+      "Cadbury Secret Santa Postal Service",
+      "UK 18+. Ends 20/12/2026. Daily redemption cap applies. Scan QR code. Max 1 bar p/mobile number. Visit - www.cadbury.co.uk/terms-and-conditions for full T&Cs + privacy notice.",
+      "Send a free gift secretly",
+      "Look out for posters where you live"
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "00:00-00:01",
+        "scene_summary": "Closed Cadbury Secret Santa Postal Service booth with festive purple background and legal disclaimer text at the bottom.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:01-00:07",
+        "scene_summary": "Postal worker opens the booth window and holds up a sign reading 'Send a free gift secretly'.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:07-00:13",
+        "scene_summary": "Postal worker flips the sign to read 'Look out for posters where you live'.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:13-00:15",
+        "scene_summary": "The postal worker closes the shutter, returning the booth to its initial closed state with the Cadbury Secret Santa logo.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "en",
+    "detected_market_signals": [
+      "UK 18+",
+      "Ends 20/12/2026",
+      "QR code callout",
+      "Cadbury branding"
+    ],
+    "detected_incentives_or_offers": [
+      "Free gift",
+      "Free chocolate bar (Max 1 bar per mobile number)"
+    ],
+    "crop_impact_notes": null
+  },
+  "0f208dc3891e03ea92f3716ff3e1435044383fc7f8a93c04929cf004a8ba8824::crop=full::0-1168,1168-4240": {
+    "visual_summary": "A festive vertical Cadbury Secret Santa ad with a purple textured background, falling snow graphics, and a stitched border. An animated Santa Claus illustration appears from the right side, eventually moving to the center and placing a finger to his lips in a shushing gesture.",
+    "on_screen_text": [
+      "Send a free gift secretly to someone special.",
+      "Cadbury Secret Santa",
+      "Search Cadbury Secret Santa",
+      "UK 18+. Ends 20/12/2026. Daily redemption cap applies. Scan QR code. Max 1 bar p/mobile number. Visit - www.cadbury.co.uk/terms-and-conditions for full T&Cs + privacy notice."
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "00:00-00:01",
+        "scene_summary": "Purple background with snow dots, headline text, and Cadbury Secret Santa logo.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:01-00:04",
+        "scene_summary": "Santa's face peeks in from the right edge of the frame.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:04-00:10",
+        "scene_summary": "Santa moves fully into view centrally and shushes with a finger to his lips.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "en",
+    "detected_market_signals": [
+      "UK 18+ restriction note",
+      "Promo ends 20/12/2026",
+      "Daily redemption cap",
+      "QR code mentioned"
+    ],
+    "detected_incentives_or_offers": [
+      "Free gift"
+    ],
+    "crop_impact_notes": null
+  },
+  "c98aa2ebd9fec44106ddb0b71b151e803eb2f856af7aac38ce7a1b1c6343baea::crop=full::": {
+    "visual_summary": "A vertical digital ad featuring a solid blue background with the AT&T logo at the top. Large white and blue text promotes an unlimited plan starting at $25 per month per line for 4 lines. Four hands hold four different colored smartphones (yellow, white, turquoise, and orange) at the bottom of the frame.",
+    "on_screen_text": [
+      "AT&T",
+      "Learn how to get",
+      "AT&T unlimited starting at",
+      "$25 mo per line",
+      "for 4 lines",
+      "AT&T may temporarily slow data speeds if the network is busy.",
+      "Taxes & fees extra. Terms & rest's apply."
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "0-end",
+        "scene_summary": "Static vertical advertisement showing promotional pricing for AT&T unlimited plan with multiple phones held by users.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "English",
+    "detected_market_signals": [
+      "Telecommunications",
+      "Unlimited plan",
+      "Multi-line discount"
+    ],
+    "detected_incentives_or_offers": [
+      "$25 mo per line for 4 lines"
+    ],
+    "crop_impact_notes": "The CTA 'Shop Now' is not visible in the provided image frame, likely cropped out or missing from this specific asset variation."
+  },
+  "0bb5980ebb8ecd6ab90d6a18b0fa9778d97421cef638836192f6cf65fda084e6::crop=full::0-2067,2067-5367": {
+    "visual_summary": "The video is a sleek, minimalist product showcase for the 'Stack Leatherette case' by DailyObjects. It opens with a dark, moody shot before revealing the burgundy phone case emerging from dust or texture particles. Throughout the video, various angles, colors (burgundy, navy, black), and compatibility features with iPhone (including the Camera Control button integration and MagSafe accessory compatibility) are highlighted with smooth 3D rendering and clean typography.",
+    "on_screen_text": [
+      "Daily Objects",
+      "Stack Leatherette case"
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "00:00-00:02",
+        "scene_summary": "Dark intro fading into a textured burgundy leatherette phone case emerging from dust particles.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:02-00:05",
+        "scene_summary": "Close-up of the burgundy case showing the DailyObjects branding and precise cutouts.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:05-00:15",
+        "scene_summary": "Full view of the Stack Leatherette case in burgundy on a clean white background.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:15-00:25",
+        "scene_summary": "Showcasing multiple color variants like navy blue and black.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:25-00:35",
+        "scene_summary": "Detailed demonstration of the Camera Control button cut-out and side profile with DailyObjects branding.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:35-00:49",
+        "scene_summary": "Demonstrating MagSafe and accessory compatibility on the back of an iPhone fitted with the case.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "en",
+    "detected_market_signals": [
+      "Premium lifestyle tech accessory branding",
+      "Clean minimalist aesthetic popular in modern direct-to-consumer tech ads",
+      "Focus on device feature integration (Camera Control, MagSafe)"
+    ],
+    "detected_incentives_or_offers": [],
+    "crop_impact_notes": null
+  },
+  "ec49adf55a0bb8fd3909f1a644a63b9ef5e7ff88ba9f06535c49ca80f28147a0::crop=full::0-1267,1267-4133": {
+    "visual_summary": "An AT&T video ad focusing on switching 4 lines while keeping existing phones, highlighting unlimited plans starting at $25/mo per line.",
+    "on_screen_text": [
+      "Same phones. New plan.",
+      "AT&T",
+      "Learn how to get",
+      "AT&T unlimited starting at",
+      "$25 mo per line",
+      "for 4 lines",
+      "AT&T may temporarily slow data speeds if the network is busy. Taxes & fees extra. Terms & restr's apply"
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "00:00–00:01.3",
+        "scene_summary": "AT&T globe logo animation on blue background",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:01.3–00:04.1",
+        "scene_summary": "Text appears reading 'Same phones. New plan.'",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:04.1–00:12.0",
+        "scene_summary": "Hands holding four different phones, with promotional text offering AT&T unlimited starting at $25/mo for 4 lines",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "English",
+    "detected_market_signals": [
+      "AT&T branding",
+      "USD currency pricing ($25/mo)"
+    ],
+    "detected_incentives_or_offers": [
+      "AT&T unlimited starting at $25 mo per line for 4 lines"
+    ],
+    "crop_impact_notes": null
+  },
+  "84641d7970479c13e695d05abef4b0bb6d8c64a00998f6b15059df7952253009|0d227245fcc86225e28241b211894a9f5a5676819dad57b005e7756cc2893983|05e4be2f1dbec68878f5411224639ada6a65303067f853fdf3c183b93ec07953|f5ee817aff5b5f85ed1ec9e50216cd99e9d1e5ef70a92f80224cd283325d1f22|9414d653e524076b956c1c3d8d7ae76eb603e9555f6ec33fefab3b640895a415|884ef45ff76ae0fbcfbc14214a35d04346f57c4d3525d8c43cc3f8cf1177f47f|7999716b2a3f99e5164a14b123ecd51f92bcbd6ee43fb1a3d0a50b5bf7928cb3|ed3d55f6e5c9ea4656bbd0a4962a2d7398817a4ec9e5b9f5407b3eb97405ef52::crop=full::": {
+    "visual_summary": "An 8-image carousel showcasing 'Stack Leatherette' smartphone cases in various colors (navy, maroon, beige, black), highlighting design features like raised camera bezels, tactile camera control layers, strap accessories, and stands.",
+    "on_screen_text": [
+      "Stack Leatherette, A Finer Way To Stack",
+      "Simply Timeless, A Refined Silhouette of Rich Leatherette.",
+      "Elevated Protection, Raised Camera Bezel For Everyday Protection.",
+      "Always In Control, Intuitive Camera Control For Effortless Interaction.",
+      "Matte Glass, Metal Frame, Silicone, Printed Circuit Board, Silicone Coating",
+      "Do More With Stack, Mix. Match. Make It Yours!"
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "Card 1",
+        "scene_summary": "Introductory shot displaying multiple Stack Leatherette cases angled diagonally in different colors.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "Card 2",
+        "scene_summary": "Close-up of a navy blue leatherette case showcasing texture and refined silhouette.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "Card 3",
+        "scene_summary": "A person holding a maroon phone case in a professional outfit.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "Card 4",
+        "scene_summary": "Extreme close-up on the raised camera bezel of a beige phone case.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "Card 5",
+        "scene_summary": "Exploded layer view of the camera control button structure (Matte Glass, Metal Frame, Silicone, etc.).",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "Card 6",
+        "scene_summary": "Person sitting holding a black phone case.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "Card 7",
+        "scene_summary": "Showcasing modular accessories like straps, stands, and cardholders attached to the cases.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "Card 8",
+        "scene_summary": "Three phone cases displayed flat on a round red table top.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "English",
+    "detected_market_signals": [
+      "premium smartphone accessories",
+      "minimalist product design",
+      "modular lifestyle tech"
+    ],
+    "detected_incentives_or_offers": [],
+    "crop_impact_notes": null
+  },
+  "05e4be2f1dbec68878f5411224639ada6a65303067f853fdf3c183b93ec07953::crop=full::": {
+    "visual_summary": "A close-up shot of a woman wearing a black blazer and dark shirt, holding a maroon leatherette phone case featuring three distinct circular design elements on the back.",
+    "on_screen_text": [],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "0s - end",
+        "scene_summary": "A woman holding a maroon phone case in a professional or lifestyle setting.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "en",
+    "detected_market_signals": [
+      "lifestyle product photography",
+      "accessory showcase"
+    ],
+    "detected_incentives_or_offers": [],
+    "crop_impact_notes": "The vertical 4:5 crop focuses tightly on the product and the user's hands and upper body, effectively highlighting the color and texture of the phone case."
+  },
+  "f0e7995f3fa212d1dbe2885fc8222d190445a6b52516460651399e0acfb32705::crop=full::": {
+    "visual_summary": "An image showing two black smartphones against a plain white background. The phone on the left displays its back with a triple-lens camera module and the Apple logo, while the phone on the right displays the front screen with a dark wallpaper.",
+    "on_screen_text": [],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "0s - end",
+        "scene_summary": "Static display of two black iPhones showing front and back views.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": null,
+    "detected_market_signals": [
+      "Smartphone trade-in promotion",
+      "Apple ecosystem"
+    ],
+    "detected_incentives_or_offers": [
+      "Save on new iPhone 18 Pro by trading in an Android phone"
+    ],
+    "crop_impact_notes": null
+  },
+  "dfa18a3ed786bd348178ee9d297675d1d49fd56f2c39fdc5e79dc8c2d9e87291::crop=full::": {
+    "visual_summary": "An image displaying two white iPhones against a plain white background. One iPhone shows the back with the triple camera setup and the Apple logo, while the other shows the front screen with a white abstract wallpaper.",
+    "on_screen_text": [],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "0s - end",
+        "scene_summary": "Static product shot of two white iPhones showcasing front and back designs.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": null,
+    "detected_market_signals": [
+      "Product upgrade",
+      "Trade-in program"
+    ],
+    "detected_incentives_or_offers": [
+      "Trade-in estimate"
+    ],
+    "crop_impact_notes": null
+  },
+  "46610e58607f57a96862153b7f4da939d22b9127288c64ecdc7800546e414e4d::crop=full::0-2680,2680-4260": {
+    "visual_summary": "An animated holiday-themed Red Bull advertisement featuring illustrated characters and reindeer dancing in a winter wonderland setting. As the video progresses, reindeer characters drink Red Bull, transitioning to a product shot of Red Bull Zero and The Pink Edition in a sleigh with the iconic tagline.",
+    "on_screen_text": [
+      "Red Bull",
+      "THE PINK EDITION SUGARFREE",
+      "Forest Fruits",
+      "Red Bull gives you wiiings."
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "00:00-00:02.68",
+        "scene_summary": "Animated characters and reindeer dancing under Christmas lights while holding Red Bull cans.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:02.68-00:04.26",
+        "scene_summary": "A reindeer character drinks from a Red Bull can.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:04.26-00:06.02",
+        "scene_summary": "Product shot displaying Red Bull Zero and The Pink Edition in a pink sleigh with the tagline.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "en",
+    "detected_market_signals": [
+      "Holiday season theme",
+      "Festive music/dance",
+      "Winter/reindeer imagery"
+    ],
+    "detected_incentives_or_offers": [],
+    "crop_impact_notes": null
+  },
+  "2ac05aa5357c7cbc24c51e39e489ca95f87fa4299b39242773f5fce6fa94cf84::crop=full::": {
+    "visual_summary": "An advertisement for an Amul Ice-cream Parlour featuring an image of the storefront with interior seating against a light blue and blue background. The ad includes promotional text about finding favourite flavours nearby, along with location address details.",
+    "on_screen_text": [
+      "Amul",
+      "Real Milk. Real Ice Cream.",
+      "अमूल",
+      "Ice-cream Parlour",
+      "The Taste of India",
+      "Real Milk Real Ice-cream",
+      "YOUR FAVOURITE FLAVOURS, NOW CLOSER TO YOU.",
+      "PLOT NO.-29,GUTTA NO-170,MAHAVEER NAGAR CIDCO WALUJ MAHANAGAR ,SAMBHAJINAGAR,MAHARASHTRA-431136"
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "0s - end",
+        "scene_summary": "Static advertisement displaying the Amul parlour storefront, brand messaging, and address information.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "English",
+    "detected_market_signals": [
+      "Amul brand recognition",
+      "Local store promotion in Maharashtra, India",
+      "Ice cream parlour franchise marketing"
+    ],
+    "detected_incentives_or_offers": [],
+    "crop_impact_notes": null
+  },
+  "9c4da10e0beca1b0b9a2e599e97571a2522e463030147905b445d904bdb1e0ec::crop=full::": {
+    "visual_summary": "An advertisement showcasing an Amul parlour storefront against a blue sky background with clouds. The red and white storefront features the Amul logo, the iconic Amul girl mascot, and two store attendants inside. Below the shop graphic, there is a location pin icon and address text indicating a specific parlour location in Parbhani, Maharashtra. The bottom of the image has a red dotted pattern.",
+    "on_screen_text": [
+      "ALL OF AMUL.",
+      "ALL IN ONE PLACE.",
+      "Amul",
+      "Amul Milk",
+      "AMUL PARLOUR NOW OPEN AT",
+      "VIDYA NAGAR, NANDKHEDA ROAD, PARBHANI, MAHARASHTRA -431401"
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "0s - end",
+        "scene_summary": "Static advertisement displaying an Amul parlour storefront, brand messaging, and specific location address.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "English",
+    "detected_market_signals": [
+      "Brand presence (Amul)",
+      "Local store opening announcement",
+      "Geographic targeting (Parbhani, Maharashtra)"
+    ],
+    "detected_incentives_or_offers": [],
+    "crop_impact_notes": null
+  },
+  "839b3cad17a961f1a5c10ff2384af13cab0d05c8695c50530e16f360e20b1690::crop=full::0-2680,2680-4260": {
+    "visual_summary": "An animated holiday-themed Red Bull video featuring cartoon characters and reindeer dancing under string lights, transitioning to close-ups of Red Bull cans in a pink sleigh, ending with the tagline 'Red Bull gives you wiiings.'",
+    "on_screen_text": [
+      "Red Bull ZERO",
+      "THE PINK EDITION SUGARFREE",
+      "Forest Fruits",
+      "ENERGY DRINK",
+      "Red Bull gives you wiiings."
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "00:00–00:02.7",
+        "scene_summary": "Animated party scene with reindeer and humans dancing under Christmas lights.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:02.7–00:04.3",
+        "scene_summary": "Close-up transition showing a character holding/passing a Red Bull can.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:04.3–00:06.0",
+        "scene_summary": "Display of Red Bull Zero and The Pink Edition cans in a pink sleigh with the closing tagline.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "en",
+    "detected_market_signals": [
+      "Holiday season theme",
+      "Festive music notes",
+      "Reindeer and fairy lights"
+    ],
+    "detected_incentives_or_offers": [],
+    "crop_impact_notes": null
+  },
+  "c021e5978c8fe6187f158eaabfed8836b9d3366dcaeb6012b95a94f7592bf8ce::crop=full::0-2669,2669-5339": {
+    "visual_summary": "The video features a woman receiving Amazon Grocery bags at her doorstep, browsing the app on a smartphone, preparing food with family around a dining table, and showcasing a packed grocery bag.",
+    "on_screen_text": [
+      "Low prices, every day.",
+      "Spend less."
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "00:00–00:02.7",
+        "scene_summary": "A woman walks out her front door toward Amazon Grocery bags left on the porch.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:02.7–00:05.3",
+        "scene_summary": "A close-up of a smartphone displaying the Amazon Grocery app interface with promotional banners.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:05.3–00:10.0",
+        "scene_summary": "The woman stands at a table with family members surrounded by fresh food, sandwiches, and fruits.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:10.0–00:15.0",
+        "scene_summary": "An Amazon Grocery paper bag filled with fresh vegetables and bread sits on a wooden table.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "English",
+    "detected_market_signals": [
+      "Convenience of home grocery delivery",
+      "Family meal planning and preparation",
+      "Affordable everyday pricing"
+    ],
+    "detected_incentives_or_offers": [
+      "Low prices, every day"
+    ],
+    "crop_impact_notes": null
+  },
+  "8f8286d80b648766fcab7d8ff07627f511356f1cd05ffc18fbbdb550243bf95d::crop=full::0-2669,2669-4838": {
+    "visual_summary": "A video ad featuring a woman stepping outside her home to find Amazon Grocery bags delivered on her doorstep, followed by scenes showcasing the Amazon Grocery app interface on a smartphone and domestic kitchen settings where people enjoy delivered grocery items.",
+    "on_screen_text": [
+      "amazon grocery",
+      "Low prices, every day."
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "00:00–00:02.7",
+        "scene_summary": "A woman walks out of her front door and spots three paper grocery bags branded with 'amazon grocery' on her porch.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:02.7–00:04.8",
+        "scene_summary": "Close-up of a smartphone screen displaying the Amazon Grocery app with the text 'Low prices, every day.' and grocery bag graphics.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:04.8–00:15.0",
+        "scene_summary": "Scenes inside a home kitchen where individuals interact, drink beverages, and enjoy fresh ingredients from the grocery delivery.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "en",
+    "detected_market_signals": [
+      "Amazon Grocery branding",
+      "App interface showcasing everyday low prices",
+      "Home delivery convenience"
+    ],
+    "detected_incentives_or_offers": [
+      "Low prices, every day."
+    ],
+    "crop_impact_notes": null
+  },
+  "a92f1ba9e1a3db4ebc15e0053fc2cae7af5c3bc5e84a3b3cedd7a7efaa7ef669::crop=full::0-1000,1000-5733": {
+    "visual_summary": "An instructional product video demonstrating how to use Lovable to build a custom team shift scheduling app from a text prompt, eliminating group chat chaos.",
+    "on_screen_text": [
+      "Still sorting shifts in the group chat?",
+      "Ask Lovable...",
+      "Create a shared shift schedule with attendance and leave",
+      "Damson & Rye Shifts",
+      "This week",
+      "Maya Chen",
+      "Leo Ramos",
+      "Sam Whitfield",
+      "Priya Nair",
+      "Today",
+      "Time off",
+      "One schedule the whole team can see",
+      "Build what you need with Lovable"
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "00:00-00:01",
+        "scene_summary": "Introduction showing a messy group chat screenshot discussing shifts with text overlay asking 'Still sorting shifts in the group chat?'.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:01-00:05",
+        "scene_summary": "Prompt input box appears, typing out the request to create a shared shift schedule with attendance and leave.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:05-00:11",
+        "scene_summary": "The generated app interface 'Damson & Rye Shifts' is displayed, showing weekly schedules, staff attendance tracking, and time-off requests.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:11-00:15",
+        "scene_summary": "Final screen displaying the Lovable logo and closing brand tagline 'Build what you need with Lovable'.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "English",
+    "detected_market_signals": [
+      "SaaS tool promotion",
+      "AI app builder software",
+      "No-code / low-code development tool"
+    ],
+    "detected_incentives_or_offers": [],
+    "crop_impact_notes": null
+  },
+  "9ca1992e45a042047f27da99b46e4973bcd38536222882194b446ad2dce296df::crop=full::0-6173,6173-8133": {
+    "visual_summary": "A video featuring a male creator wearing a cap and glasses, speaking directly to the camera while demonstrating Stripe payment link workflows and user interfaces on screen.",
+    "on_screen_text": [
+      "TESTING",
+      "BUSINESS,",
+      "I USE",
+      "PAYMENT",
+      "LINKS",
+      "METHODS.",
+      "RECEIVING",
+      "PAYMENT"
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "00:00–00:06.2",
+        "scene_summary": "Creator introducing the concept of testing payment workflows.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:06.2–00:08.1",
+        "scene_summary": "Screen recording demonstrating dashboard payment link creation.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "en",
+    "detected_market_signals": [
+      "AU currency reference (A$)",
+      "Stripe integration platform"
+    ],
+    "detected_incentives_or_offers": [],
+    "crop_impact_notes": null
+  },
+  "4d4ffa953653f0c338b81774ad1360b25f5186e9999007dd8874d0af227369c2::crop=full::0-6867,6867-8667": {
+    "visual_summary": "A UGC-style video featuring a young male creator speaking directly to the camera about a software tool called Lovable, demonstrating an AI booking assistant built for hair salons on a laptop screen.",
+    "on_screen_text": [
+      "if you run a salon",
+      "after you've closed.",
+      "And by morning",
+      "So I built this on Lovable.",
+      "checks availability,",
+      "\"Hi, how much is",
+      "answered with prices,"
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "00:00-00:06.9",
+        "scene_summary": "Creator talks to camera introducing the problem of running a salon and missing inquiries after hours.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:06.9-00:08.7",
+        "scene_summary": "Demonstration of the AI booking assistant interface built on Lovable displayed on a laptop screen.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:08.7-00:34.6",
+        "scene_summary": "Creator continues explaining how the AI assistant checks availability and handles pricing questions automatically.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "en",
+    "detected_market_signals": [
+      "SaaS",
+      "AI tools",
+      "Small business automation",
+      "Salon booking"
+    ],
+    "detected_incentives_or_offers": [],
+    "crop_impact_notes": null
+  },
+  "4d89c7306b0ab1fcb8847b9d7f18fb6b16f530e39adfe587e215def6095a5378::crop=full::0-3950,3950-6300": {
+    "visual_summary": "An animated promotional video for Stripe showcasing how to create payment links instead of building full checkout pages, featuring a purple-themed UI demonstration, mock product creation for Lora.app, payment notifications, and clear text overlays emphasizing fast setup.",
+    "on_screen_text": [
+      "Now that you can build faster",
+      "Launch sooner with Stripe",
+      "Invoice",
+      "Subscription",
+      "Payment link",
+      "Lora.app",
+      "$15.00",
+      "Buy",
+      "Create link",
+      "Payment Received!",
+      "Start selling in minutes with payment links"
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "00:00 - 00:03",
+        "scene_summary": "Intro text animation showing 'Now that you can build faster' on a purple background.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:03 - 00:06",
+        "scene_summary": "Transitioning text to 'Launch sooner with Stripe' with abstract particle and ring motion.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:06 - 00:12",
+        "scene_summary": "UI demo showing dropdown options for Invoice, Subscription, and selecting 'Payment link'.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:12 - 00:18",
+        "scene_summary": "Product preview configuration for Lora.app ($15.00) and clicking 'Create link'.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:18 - 00:22",
+        "scene_summary": "Displaying stacked 'Payment Received!' notifications on a purple background.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:22 - 00:25",
+        "scene_summary": "Outro screen displaying the final value proposition text 'Start selling in minutes with payment links'.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "en",
+    "detected_market_signals": [
+      "Fintech software-as-a-service",
+      "Developer and merchant tools",
+      "Payment processing solutions"
+    ],
+    "detected_incentives_or_offers": [],
+    "crop_impact_notes": null
+  },
+  "4b736c58689f025cc7bbd5288845167dfdccc734f601bd87d1fef7f49fd187a6::crop=full::0-2433,2433-4367": {
+    "visual_summary": "An UGC-style vertical video featuring two young women traveling together, showing various snippets of running in an airport, riding in a car, sitting at a restaurant, hanging out in a hotel room, outdoors at night, and walking outside while wearing JBL Soundgear Clip open-ear headphones.",
+    "on_screen_text": [
+      "Being a long",
+      "distance sister is",
+      "actually be illegal",
+      "know I'm bringing",
+      "She also cooked",
+      "played and quite literally",
+      "listen to our music"
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "00:00-00:02",
+        "scene_summary": "A woman running through an airport terminal towards her sister for a reunion hug.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:02-00:06",
+        "scene_summary": "Interior car view and walking around with travel bags at night.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:06-00:15",
+        "scene_summary": "Two women at a restaurant table greeting each other happily.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:15-00:23",
+        "scene_summary": "A woman sitting on a hotel bed dancing and smiling.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:23-00:32",
+        "scene_summary": "Two women together outdoors at night, styling each other's hair.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:32-00:43",
+        "scene_summary": "A woman walking outside wearing blue JBL Soundgear Clip open-ear headphones, singing along to music.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "English",
+    "detected_market_signals": [
+      "UGC storytelling format",
+      "Lifestyle vlogging style",
+      "Product demonstration integrated naturally into daily activities"
+    ],
+    "detected_incentives_or_offers": [],
+    "crop_impact_notes": null
+  },
+  "f0a4bc247d0af219b41aa76311d3e308f0666a8fb0b948a66885bd867a777cd6::crop=full::": {
+    "visual_summary": "A vertical split-screen lifestyle image featuring a young man wearing Bose Sport Open Earbuds in blue. The top panel shows him adjusting his dark blue hooded jacket over a green shirt, with the text 'Flex a cool hue' and the Bose logo. The bottom panel is a close-up shot of his ear wearing the blue open-ear earbud with visible branding, accompanied by the text 'Sport Open Earbuds'.",
+    "on_screen_text": [
+      "Flex a cool hue",
+      "BOSE",
+      "Sport Open Earbuds"
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "0s - end",
+        "scene_summary": "Split-screen showcasing a young man modeling the Bose Sport Open Earbuds in blue with lifestyle apparel.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "English",
+    "detected_market_signals": [
+      "Product lifestyle showcase",
+      "Brand logo prominent",
+      "Color collection marketing"
+    ],
+    "detected_incentives_or_offers": [],
+    "crop_impact_notes": "The vertical 4:5 aspect ratio fits mobile feed placements well, neatly dividing the full shot and the close-up product detail into two distinct visual zones."
+  },
+  "8cb7d7203b3bbdac35a47a4a9ddc0f239b4279b04f3c8df212de08aea75f4108::crop=full::0-1700,1700-5533": {
+    "visual_summary": "Bose video ad showcasing the QuietComfort Headphones (2nd Gen) in a limited-edition Coastal Collection. The video starts with a studio product display of the headphones and earbuds in coastal blue tones against a blue background, followed by a model wearing the headphones and denim jacket dancing and grooving to the music, displaying product features and branding.",
+    "on_screen_text": [
+      "BOSE",
+      "COASTAL",
+      "LIMITED-EDITION COLLECTION",
+      "Soak up epic sound",
+      "QuietComfort",
+      "Headphones (2nd Gen)"
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "00:00–00:01.7",
+        "scene_summary": "Product showcase featuring Bose QuietComfort Headphones and earbuds stacked on a blue surface under the 'Coastal Limited-Edition Collection' heading.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:01.7–00:05.5",
+        "scene_summary": "Model wearing the blue QuietComfort headphones and denim jacket posing and dancing against a matching blue background.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:05.5–00:13.14",
+        "scene_summary": "Continuation of the model enjoying music with the headphones, displaying product name text overlays and closing with the Bose logo.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "en",
+    "detected_market_signals": [
+      "Limited edition product collection",
+      "Lifestyle fashion integration (denim apparel)",
+      "Clean minimalist studio branding"
+    ],
+    "detected_incentives_or_offers": [
+      "Limited-edition availability"
+    ],
+    "crop_impact_notes": null
+  },
+  "116610e31f2f5d22c3b6e6781e068460926638439a6e620c106fab9414bb4299::crop=full::0-2544,2544-6006": {
+    "visual_summary": "A 15-second vertical video ad featuring stylish young women in a subway/train setting, unboxing and eating an Affogato HERSHEY'S Creme Bar, showcasing its creamy texture, and dancing dynamically.",
+    "on_screen_text": [
+      "Pick up an Affogato HERSHEY’S Creme Bar on your next grocery order.",
+      "Check availability at a participating retailer.",
+      "Shop Now"
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "00:00-00:02.5",
+        "scene_summary": "A blonde woman in a yellow top unwraps and takes a bite of the HERSHEY'S chocolate bar on a subway train.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:02.5-00:06.0",
+        "scene_summary": "Close-up of the melted creme filling inside the chocolate bar followed by the woman dancing on the subway.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:06.0-00:15.0",
+        "scene_summary": "Various other fashionable women dancing and posing inside the subway train and on the platform.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "English",
+    "detected_market_signals": [
+      "Subway/train commuting culture",
+      "Gen Z aesthetic and fashion trends",
+      "Grocery delivery and online ordering callout"
+    ],
+    "detected_incentives_or_offers": [],
+    "crop_impact_notes": "The 9:16 vertical aspect ratio keeps the central subjects and action fully in frame, maintaining focus on the product and characters throughout."
+  },
+  "c73eeb90b9393caca7372697777019d19b84211e37c38349ddc7308bb369f92f::crop=full::0-2753,2753-4213": {
+    "visual_summary": "A fast-paced 6-second video ad featuring HERSHEY'S Creme Bars. It opens with close-up shots of hands holding and displaying different flavors of Hershey's bars (Salted Caramel Creme and Affogato) inside a subway car. It then transitions to a group of women energetically dancing and moving together inside the moving subway train, with product text overlaying the scenes.",
+    "on_screen_text": [
+      "HERSHEY'S Salted Caramel Creme",
+      "HERSHEY'S Affogato",
+      "NEW HERSHEY'S Creme Bars"
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "00:00-00:02.8",
+        "scene_summary": "Close-up shots of hands holding Hershey's Salted Caramel Creme and Affogato candy bars in front of a blurred subway background.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:02.8-00:04.2",
+        "scene_summary": "A group of women dancing energetically inside a subway carriage.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:04.2-00:06.0",
+        "scene_summary": "Subway dancing continues with the bold text overlay 'NEW HERSHEY'S Creme Bars'.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "en",
+    "detected_market_signals": [
+      "New product launch emphasis ('NEW HERSHEY'S Creme Bars')",
+      "Lifestyle-oriented targeting (urban transit, dance, youth culture)"
+    ],
+    "detected_incentives_or_offers": [],
+    "crop_impact_notes": null
+  },
+  "a450e4b6986e41abbc189f42bc1f6349a63299963027c97182cbab11582fe971::crop=full::0-3212,3212-7132": {
+    "visual_summary": "An interview-style video creative featuring different individuals talking about running prompts across multiple models, reviewing AI agent work, and reviewing demos instead of diffs.",
+    "on_screen_text": [],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "00:00-00:03.2",
+        "scene_summary": "A man in a green sweater sits at a table talking in an office setting with a whiteboard and framed art.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:03.2-00:07.1",
+        "scene_summary": "Cut to another man with dark curly hair in a dark sweater speaking passionately with hand gestures.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:07.1-00:27.86",
+        "scene_summary": "The man with curly hair continues speaking and interacting in front of a laptop computer.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "en",
+    "detected_market_signals": [
+      "AI development tools",
+      "Multi-model prompt testing",
+      "Developer workflow efficiency"
+    ],
+    "detected_incentives_or_offers": [],
+    "crop_impact_notes": null
+  },
+  "10992cfb1827925cf34289d6e01a79e6822657451ac396ec366e75e441a21367::crop=full::0-3712,3712-10260": {
+    "visual_summary": "A person sitting at a desk with a laptop in a home-office or studio setting, talking directly to the camera about coding and using the Cursor AI code editor, followed by a brand logo outro.",
+    "on_screen_text": [],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "00:00-00:03",
+        "scene_summary": "Speaker introducing the topic seated in front of a laptop and chalkboard.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:03-00:10",
+        "scene_summary": "Close-up shot of the speaker talking about the starter repository and exercise tests.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:10-00:26",
+        "scene_summary": "Continuing explanation and final transition to the Cursor logo outro.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "en",
+    "detected_market_signals": [
+      "Software Development",
+      "AI Code Editors",
+      "Developer Tools"
+    ],
+    "detected_incentives_or_offers": [],
+    "crop_impact_notes": null
+  },
+  "2145ea5529d66cbf3c6d379bce3a999bf2058770bc6fcc5f65af4a89907e27b4::crop=full::": {
+    "visual_summary": "An e-commerce product display of a traditional Indian outfit for young girls, consisting of a white and gold lehenga skirt, a red top with gold embroidery, a matching shawl, and product code text visible at the bottom left.",
+    "on_screen_text": [
+      "s-10022669"
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "0s - end",
+        "scene_summary": "Product flat lay of a traditional lehenga choli set against a plain background.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "en",
+    "detected_market_signals": [
+      "Ethnic wear",
+      "Traditional children's clothing",
+      "E-commerce product listing"
+    ],
+    "detected_incentives_or_offers": [
+      "Up to 35% off on first order",
+      "Free Delivery",
+      "Cash-on-delivery",
+      "Easy returns"
+    ],
+    "crop_impact_notes": "None"
+  },
+  "cc7fbf414be9686ee6f6a51276213423eaaecf140a49e4e2444ab51e493e1b46::crop=full::": {
+    "visual_summary": "A studio shot of a male model wearing a black Nike polo shirt and dark trousers against a plain light-grey background.",
+    "on_screen_text": [],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "0s - end",
+        "scene_summary": "A model posing in a black polo shirt.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": null,
+    "detected_market_signals": [
+      "Apparel retail",
+      "Sportswear"
+    ],
+    "detected_incentives_or_offers": [],
+    "crop_impact_notes": null
+  },
+  "5e0c05a82654b7e849ee608daa722e14d84a08e5d118cfaf3e4f3580008ce6d0::crop=full::": {
+    "visual_summary": "An instructional screen recording video demonstrating how to set up and run automated workflows within the GitHub Copilot app to handle repetitive release-notes drafting.",
+    "on_screen_text": [
+      "GITHUB COPILOT APP",
+      "Put repetitive work on auto-repeat.",
+      "Automations",
+      "Set up automations",
+      "Start automating",
+      "New automation",
+      "Changelog draft",
+      "Trigger",
+      "Time of day",
+      "Day of week",
+      "Run in the cloud",
+      "Prompt",
+      "Summarize key merged PRs this week into a release-note draft.",
+      "Cancel",
+      "Create",
+      "Open as session",
+      "Edit",
+      "Run automation",
+      "Release notes draft - August 17-21, 2026",
+      "Highlights"
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "0.00s - 2.00s",
+        "scene_summary": "Introduction to the GitHub Copilot App automations interface with the headline 'Put repetitive work on auto-repeat.'",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "2.00s - 5.00s",
+        "scene_summary": "Clicking 'New automation' and configuring the settings for a Changelog Draft workflow.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "5.00s - 8.00s",
+        "scene_summary": "Viewing the created changelog automation task and the prompt details.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "8.00s - 11.97s",
+        "scene_summary": "Running the automation and displaying the final generated release notes draft highlights.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "English",
+    "detected_market_signals": [
+      "Software Development",
+      "Developer Productivity",
+      "Workflow Automation"
+    ],
+    "detected_incentives_or_offers": [],
+    "crop_impact_notes": null
+  },
+  "7b7320fd2f14dcc723438f5b8254759cc2cc4be4d7c6f519fd823e148af2f990::crop=full::0-3462,3462-4963": {
+    "visual_summary": "A video ad showing a group of people discussing how group chats work when switching to the Samsung Galaxy Z Fold8. The scene takes place in a living room/office setting with actors speaking directly to each other about messaging integration.",
+    "on_screen_text": [
+      "SAMSUNG presents",
+      "Availability of RCS and features may vary by device model, region and carrier. All members of a group chat must have RCS enabled. High-resolution transfers are limited to files of up to 100MB per transfer. For Android, requires latest version of Google Messages. For iPhone, requires iOS 26.5 or later with supported carrier. Image quality may vary. Within Google Messages, select the HD option in the image preview and choose \"Original quality\" to send higher resolution images."
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "00:00-00:03.5",
+        "scene_summary": "Samsung presents branding and actors talking in a living room setting.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:03.5-00:05.0",
+        "scene_summary": "Conversation continues regarding group chats and switching devices.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:05.0-00:15.0",
+        "scene_summary": "Actor discusses phone functionality, holding a Samsung device and giving a thumbs up.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "en",
+    "detected_market_signals": [
+      "Samsung Galaxy Z Fold8 promotion",
+      "RCS messaging and compatibility focus"
+    ],
+    "detected_incentives_or_offers": [],
+    "crop_impact_notes": null
+  },
+  "54c9fbf06c627531fa7a4b52a754c8ad416efc8b4ed2190eb8fdc20a3f2db9da::crop=full::0-1835,1835-7799": {
+    "visual_summary": "An advertisement showcasing the Samsung Galaxy Z Fold8 and its 'Quick Share' feature. The video features two people sitting on a couch in a living room setting, demonstrating how easily photos can be shared between devices. It transitions to close-up shots of the device interface, product display, and concludes with branding and device showcase.",
+    "on_screen_text": [
+      "SAMSUNG presents",
+      "Quick Share",
+      "Quick Share available between select Galaxy devices and compatible Apple devices; subject to change without notice, and provided by Google. Requires Bluetooth connection. AirDrop® is a registered trademark of Apple Inc.",
+      "The all-new Galaxy Z Fold8 Ultra | Fold8 with Quick Share"
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "00:00-00:01.8",
+        "scene_summary": "Intro showing Samsung branding over two people sitting on a blue couch in a living room.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:01.8-00:07.8",
+        "scene_summary": "Conversation between the two individuals discussing photo sharing across different phones.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:07.8-00:15.02",
+        "scene_summary": "Demonstration of Quick Share functionality on the Samsung Galaxy Z Fold8, followed by a product showcase of the Galaxy Z Fold8 Ultra and Fold8.",
+        "cta_visible": true
+      }
+    ],
+    "detected_language": "en",
+    "detected_market_signals": [
+      "Samsung ecosystem promotion",
+      "Cross-device compatibility feature highlight"
+    ],
+    "detected_incentives_or_offers": [],
+    "crop_impact_notes": null
+  },
+  "ec83bda8a98502fabaaee871c05d1130a55c3dd1cadb47668f8a8b4f521ff1b3::crop=full::0-1635,1635-5105": {
+    "visual_summary": "A 15-second promotional video showcasing the Calico Critters Cozy Cottage playset, featuring a dollhouse, animal figurines, children playing with the toy, and packaging details.",
+    "on_screen_text": [
+      "Calico Critters",
+      "※Actual product may differ in design and specifications",
+      "Red Roof Cozy Cottage Starter Home",
+      "Premier chalet douillet au toit rouge"
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "00:00-00:01.6",
+        "scene_summary": "Introduction showing the Calico Critters Cozy Cottage playset with various animal figurines outside in a green landscape.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:01.6-00:05.1",
+        "scene_summary": "Children excitedly playing with the dollhouse on a white table.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:05.1-00:11.2",
+        "scene_summary": "Close-up shots of the rabbit figurine, opening the cottage door, and interior details like the living room furniture.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:11.2-00:15.0",
+        "scene_summary": "Child smiling while holding a figurine, followed by a display of the product box and fully assembled playset.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "en",
+    "detected_market_signals": [
+      "Product demonstration",
+      "Family/child friendly",
+      "Toy unboxing and play"
+    ],
+    "detected_incentives_or_offers": [],
+    "crop_impact_notes": null
+  },
+  "24dcb1dc7c3a13ee9bc232efc0e5181a6590c9436124182ac2cc628a6a5a3317::crop=full::0-3080,3080-5120": {
+    "visual_summary": "A 30-second vertical video ad showcasing the Calico Critters Red Roof Country Home playset in a holiday/winter theme. The video features close-ups of the dollhouse opening up to reveal rooms, miniature animal figures (critters) interacting inside, playing piano, and gathered around a Christmas tree, ending with a product box shot.",
+    "on_screen_text": [
+      "Calico Critters",
+      "Red Roof Country Home Gift Set -Secret Attic Playroom- / Ensemble cadeau Maison de campagne au toit rouge -Salle de jeux secrète du grenier-"
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "00:00–00:03",
+        "scene_summary": "Introduction of the Calico Critters Country Home playset closed up on a wooden table with a holiday border.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:03–00:05",
+        "scene_summary": "The dollhouse opens up to reveal the interior rooms and miniature animal figures inside.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:05–00:10",
+        "scene_summary": "Close-up of the miniature animal characters moving around the rooms and greeting each other.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:10–00:16",
+        "scene_summary": "Characters interacting near miniature furniture like a piano.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:16–00:27",
+        "scene_summary": "The dollhouse set displayed in a snowy winter setting with all characters gathered for the holidays.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:27–00:30",
+        "scene_summary": "Display of the product packaging box for the Calico Critters Red Roof Country Home Gift Set.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "English",
+    "detected_market_signals": [
+      "Holiday theme with falling snowflakes and winter scene",
+      "Brand logo prominent at the top",
+      "Product packaging shown at the end"
+    ],
+    "detected_incentives_or_offers": [],
+    "crop_impact_notes": "The vertical framing (9:16) with top and bottom red decorative snowflake borders frames the central product demo effectively without obscuring key action."
+  },
+  "091501a2a5173d7235facd65a23b7415700d96cecfc9ac07d485c5f61906bca5::crop=full::0-4400,4400-10200": {
+    "visual_summary": "Two women demonstrate JBL Soundgear Clips in an everyday outdoor walking and indoor setup, showing how the open-ear headphones fit securely during fitness routines.",
+    "on_screen_text": [
+      "Signed up for a 5K with my runner sister... accidentally joined training camp"
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "00:00 - 00:04.4",
+        "scene_summary": "Woman walking outdoors, holding a phone, wearing JBL Soundgear Clips with on-screen text describing joining a 5K training camp.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:04.4 - 00:10.2",
+        "scene_summary": "Two women talking indoors in a room with a bed, showcasing the JBL Soundgear Clips on their ears.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:10.2 - 00:53.9",
+        "scene_summary": "Continuation of outdoor walking and training scenes demonstrating the headphones during active movement.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "en",
+    "detected_market_signals": [
+      "Fitness",
+      "Running",
+      "Audio lifestyle"
+    ],
+    "detected_incentives_or_offers": [],
+    "crop_impact_notes": null
+  },
+  "a2487de8a1e335f3be547e45f1481804f8bc7f77a7b70be5c4aa6a3ab4f9a376::crop=full::": {
+    "visual_summary": "A man is relaxing in an unusual, curved green modern piece of furniture with his legs propped up, using a laptop. Large bold white text overlays the left side reading 'Cut the bull$pend.', accompanied by the LinkedIn logo below it.",
+    "on_screen_text": [
+      "Cut the bull$pend.",
+      "LinkedIn"
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "0-end",
+        "scene_summary": "A man reclining in a modern green lounge seat while working on a laptop, featuring the headline 'Cut the bull$pend.' and LinkedIn branding.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "en",
+    "detected_market_signals": [
+      "B2B advertising",
+      "Campaign Manager sandbox training",
+      "ROI optimization"
+    ],
+    "detected_incentives_or_offers": [
+      "Sandbox exercise for first campaign"
+    ],
+    "crop_impact_notes": null
+  },
+  "92e01a8abb7320e4d6b83290a9a3ab34dc833a8659e0e5aa9bd7739dde492268::crop=full::": {
+    "visual_summary": "A vertical video/image creative showing a woman in an office setting looking skeptically at rising smoke from a beaker on a table surrounded by coffee beans. The text 'Cut the bull$pend.' and the LinkedIn logo are prominently displayed on the left side of the frame.",
+    "on_screen_text": [
+      "Cut the bull$pend.",
+      "LinkedIn"
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "0:00 - end",
+        "scene_summary": "A woman looks skeptically at smoke rising from a small beaker on a wooden tray with coffee beans in an office environment.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "en",
+    "detected_market_signals": [
+      "B2B marketing",
+      "ad spend efficiency",
+      "ROI focus"
+    ],
+    "detected_incentives_or_offers": [],
+    "crop_impact_notes": "The vertical 9:16 aspect ratio focuses attention centrally on the woman's reaction and the primary headline text."
+  },
+  "5e0c05a82654b7e849ee608daa722e14d84a08e5d118cfaf3e4f3580008ce6d0::crop=full::0-1250,1250-3090": {
+    "visual_summary": "A screen recording demonstrating the GitHub Copilot app interface, specifically showcasing the creation and execution of an automation workflow to draft release notes from merged pull requests.",
+    "on_screen_text": [
+      "GITHUB COPILOT APP",
+      "Put repetitive work on auto-repeat.",
+      "Automations",
+      "Set up automations",
+      "New automation",
+      "Changelog draft",
+      "Release notes draft - August 17-21, 2026"
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "00:00-00:03.1",
+        "scene_summary": "Introduction to the GitHub Copilot App automations dashboard, showing existing workflows and the option to create a new automation.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:03.1-00:06.0",
+        "scene_summary": "Opening the 'New automation' configuration modal to set trigger parameters and prompts for the changelog draft.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:06.0-00:11.968",
+        "scene_summary": "Executing the automation, showing the AI agent fetching pull requests and generating a formatted release notes draft.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "en",
+    "detected_market_signals": [
+      "Software development workflow automation",
+      "AI productivity tools",
+      "GitHub ecosystem integration"
+    ],
+    "detected_incentives_or_offers": [],
+    "crop_impact_notes": null
+  },
+  "bc48b62056e162a1f0544210309bbb1f4ee10de0aa98268d96493ab2a8e10dac::crop=full::": {
+    "visual_summary": "The creative shows a promotional image for CHAGEE featuring two variations of a 'tearamisu Matcha Latte'. A central polaroid-style frame displays the two drinks with handwritten annotations pointing to components like 'tiramisu base', 'Matcha tea base', and 'silky cap'. The CHAGEE logo is at the top center.",
+    "on_screen_text": [
+      "CHAGEE",
+      "1 tea'ramisu Matcha Latte",
+      "(earthy, creamy, smooth)",
+      "1",
+      "tiramisu base",
+      "Matcha tea base",
+      "2",
+      "silky cap",
+      "2 tea'ramisu Matcha Latte with Cap",
+      "(layered, creamy, indulgent)"
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "0s - end",
+        "scene_summary": "Static advertisement image showcasing two CHAGEE tea'ramisu Matcha Latte options with handwritten-style labels.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "en",
+    "detected_market_signals": [
+      "CHAGEE brand presence",
+      "Beverage product launch / promotion"
+    ],
+    "detected_incentives_or_offers": [],
+    "crop_impact_notes": null
+  },
+  "675195c2cee0da7203f326f271a0c349f4ca1180d344e294f5f83c8ba9a2c58b::crop=full::0-1170,1170-4160": {
+    "visual_summary": "The video demonstrates the GitHub Copilot app interface, showing a user selecting repositories, typing a prompt to add saved views to a release dashboard, and observing the automated changes and orchestration across multiple repositories.",
+    "on_screen_text": [
+      "GITHUB COPILOT APP",
+      "A single change,",
+      "A single change, scaled across the stack.",
+      "Ask anything, paste a URL, type / for commands, # for spaces or & for sessions...",
+      "Interactive",
+      "GPT-5.6 Sol",
+      "Medium - 400k",
+      "Select repositories",
+      "New worktree",
+      "main",
+      "Up next",
+      "Recently updated pull requests and issues across your connected repos.",
+      "Replace static GitHub logo with waving octocat in session empty state #4705",
+      "Harden invertocat home UI coupling contract #5776",
+      "Add saved views to the release dashboard",
+      "2 repositories",
+      "Starts an /orchestrate session on the selected repositories.",
+      "Add project",
+      "Saved dashboard views",
+      "Share as secret gist",
+      "Orchestrate",
+      "Saved views UI",
+      "Saved views API",
+      "release-dashboard",
+      "release-api",
+      "Create PR"
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "00:00-00:01.2",
+        "scene_summary": "Introduction showing the GitHub Copilot app interface with the heading 'A single change'.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:01.2-00:04.2",
+        "scene_summary": "User cursor clicks on 'Select repositories' to choose target directories.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:04.2-00:08.0",
+        "scene_summary": "User types prompt 'Add saved views to the release dashboard' into the input box.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:08.0-00:11.0",
+        "scene_summary": "Session initializes and orchestrates changes across selected projects.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "00:11.0-00:15.0",
+        "scene_summary": "Results show successful parallel builds and automated test completions across repositories with options to create PRs.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "en",
+    "detected_market_signals": [
+      "Software Development",
+      "Developer Tools",
+      "AI Productivity",
+      "Code Automation"
+    ],
+    "detected_incentives_or_offers": [],
+    "crop_impact_notes": null
+  },
+  "951577ec4a09c80896815c7ecc31426eec6dad24ec2edc789a2f4c88dbdb4578::crop=full::": {
+    "visual_summary": "A promotional image for CHAGEE featuring a cup of Tiramisu Da Hong Pao Milk Tea presented in a polaroid-style frame against a textured background. Handwritten-style notes point out product features like layered creamy indulgent, silky cap & cocoa dusting, and tiramisu base.",
+    "on_screen_text": [
+      "CHAGEE",
+      "layered, creamy, indulgent",
+      "silky cap & cocoa dusting",
+      "tiramisu Base",
+      "Da Hong Pao tea",
+      "te'ramisu Da Hong Pao Milk tea with Cap"
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "0s - end",
+        "scene_summary": "Product showcase of CHAGEE Tiramisu Da Hong Pao Milk Tea with handwritten descriptive text annotations.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "English",
+    "detected_market_signals": [
+      "Beverage promotion",
+      "Product features highlighted"
+    ],
+    "detected_incentives_or_offers": [],
+    "crop_impact_notes": null
+  },
+  "5323eb9286a0ab649c8d3d11720c318541ad16b6c48bbf77cf75e57dad464807::crop=full::": {
+    "visual_summary": "A red fitness waist twisting disc with textured foot placements and magnetic dots on a white background.",
+    "on_screen_text": [],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "00:00 - 00:05",
+        "scene_summary": "Display of a red fitness waist twisting disc.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "English",
+    "detected_market_signals": [
+      "PIN code delivery check mentioned in ad copy",
+      "First-order offer mentioned in ad copy"
+    ],
+    "detected_incentives_or_offers": [
+      "First-order offer"
+    ],
+    "crop_impact_notes": null
+  },
+  "951577ec4a09c80896815c7ecc31426eec6dad24ec2edc789a2f4c88dbdb4578|bc48b62056e162a1f0544210309bbb1f4ee10de0aa98268d96493ab2a8e10dac|d62dd3a0d7a83e5c4386a8aa57b28d848fc784f9b945acee81fc02c7a673e5db::crop=full::": {
+    "visual_summary": "A 3-image carousel ad for CHAGEE showcasing their new tiramisu tea series. Image 1 features the tea'ramisu Da Hong Pao Milk Tea with Cap. Image 2 shows two variations of the tea'ramisu Matcha Latte (one without cap, one with cap). Image 3 displays the tea'ramisu Da Hong Pao Milk Tea in a patterned takeaway cup with a black lid. The creative uses a polaroid-style aesthetic with handwritten annotations pointing out ingredients and flavor profiles against a textured light grey background.",
+    "on_screen_text": [
+      "CHAGEE",
+      "layered, creamy, indulgent",
+      "silky cap & cocoa dusting",
+      "tiramisu Base",
+      "Da Hong Pao tea",
+      "tea'ramisu Da Hong Pao Milk tea with Cap",
+      "1 tea'ramisu Matcha Latte",
+      "(earthy, creamy, smooth)",
+      "Matcha tea base",
+      "silky cap",
+      "2 tea'ramisu Matcha Latte with Cap",
+      "(layered, creamy, indulgent)",
+      "velvety, full-bodied, smooth",
+      "tea'ramisu Da Hong Pao Milk tea"
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "Image 1",
+        "scene_summary": "Displays tea'ramisu Da Hong Pao Milk Tea with Cap in a polaroid frame, highlighting tiramisu base, Da Hong Pao tea, and silky cocoa dusting cap.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "Image 2",
+        "scene_summary": "Displays two variations of tea'ramisu Matcha Latte (with and without cap), highlighting matcha tea base and earthy, creamy, smooth flavor profile.",
+        "cta_visible": false
+      },
+      {
+        "timestamp_range": "Image 3",
+        "scene_summary": "Displays tea'ramisu Da Hong Pao Milk Tea in a special patterned takeaway cup with a black lid.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "en",
+    "detected_market_signals": [
+      "CHAGEE brand logo and styling",
+      "Product line introduction (Tiramisu tea series)"
+    ],
+    "detected_incentives_or_offers": [],
+    "crop_impact_notes": null
+  },
+  "c2fac568b18be67d284b1f300305940ec01b44f6c8aca29526007bf164430411::crop=full::": {
+    "visual_summary": "An advertisement showcasing three mint-flavored beverages from Gong Cha on a light blue background, decorated with holiday-themed elements such as a red paper Christmas tree, ornaments, cookies, and mint leaves. The word 'Mint' is handwritten in blue script with a red star accent.",
+    "on_screen_text": [
+      "Mint"
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "0s - end",
+        "scene_summary": "Display of the three mint beverages with festive decorations.",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "vi",
+    "detected_market_signals": [
+      "Gong Cha branding",
+      "Seasonal holiday theme"
+    ],
+    "detected_incentives_or_offers": [],
+    "crop_impact_notes": null
+  },
+  "f21501e9763fb79e3b19fd88fe0ca703b52cf007172433f9d3d14953a656a36c::crop=full::": {
+    "visual_summary": "A cluster of metallic purple and gold balloons against a white background, with a product ID or SKU text visible in the bottom left corner.",
+    "on_screen_text": [
+      "s-100891401"
+    ],
+    "timestamp_scenes": [
+      {
+        "timestamp_range": "0s - end",
+        "scene_summary": "Product image showcasing metallic purple and gold balloons",
+        "cta_visible": false
+      }
+    ],
+    "detected_language": "en",
+    "detected_market_signals": [
+      "COD",
+      "Easy returns"
+    ],
+    "detected_incentives_or_offers": [
+      "Starting at just Rs.99"
+    ],
+    "crop_impact_notes": null
+  }
+}

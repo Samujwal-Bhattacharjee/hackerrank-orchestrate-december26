@@ -149,8 +149,15 @@ def verify_case_plan(
             ):
                 errors.append(f"Comparison field '{list_k}' must be list[str]: {comp}")
         if st == "analyzed":
-            if not comp.get("comparison_id") or not comp.get("finding"):
+            cid_comp = comp.get("comparison_id")
+            if not cid_comp or not comp.get("finding"):
                 errors.append(f"Analyzed comparison must include comparison_id and finding: {comp}")
+            elif cid_comp in excluded_source_ids:
+                errors.append(f"LEAKAGE DETECTED: comparison_id '{cid_comp}' excluded by cutoff")
+            elif cid_comp not in retrieved_source_ids:
+                errors.append(
+                    f"Fabricated or unretrieved comparison_id '{cid_comp}'. Only use comparison_ids from ab_tests."
+                )
         elif st == "proposed":
             if comp.get("comparison_id") is not None or not comp.get("decision_rule"):
                 errors.append(
@@ -162,7 +169,16 @@ def verify_case_plan(
                         f"Comparison available_for_test_usd ({comp['available_for_test_usd']}) != unallocated_budget_usd ({unalloc})"
                     )
 
-    # 5. evidence_refs_json citation & cutoff protection check
+    # 5. creative_recommendations_json citation check
+    for rec in parsed.get("creative_recommendations_json", []):
+        sid_ref = rec.get("source_id")
+        if sid_ref:
+            if sid_ref in excluded_source_ids:
+                errors.append(f"LEAKAGE DETECTED: creative_recommendation cites post-cutoff source_id '{sid_ref}'")
+            if sid_ref not in retrieved_source_ids:
+                errors.append(f"Unsupported creative_recommendation source_id '{sid_ref}'")
+
+    # 6. evidence_refs_json citation & cutoff protection check
     refs = parsed.get("evidence_refs_json", [])
     if not refs:
         errors.append("evidence_refs_json must not be empty")

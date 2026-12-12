@@ -57,3 +57,49 @@ Branch: main
 Worktree: main
 Files created/updated: code/config.py, code/main.py, code/requirements.txt, code/.env.example, code/README.md, code/prompts/system_prompt.md, code/data/*, code/multimodal/*, code/agent/*, code/evaluation/__init__.py, code/evaluation/main.py, code/tests/*, log.txt.
 Open questions: Blocked on live LLM execution because no provider API key is set in the environment. Waiting for user to provide/export an API key in environment variables before running live 37-sample validation and 500-case scored generation.
+
+## [2026-12-12T18:42:00+05:30] Add root .gitignore excluding .env and submission artifacts
+
+User Prompt:
+Check that code/.gitignore or the root .gitignore excludes: .env
+
+Agent Response Summary:
+Checked for `.gitignore` and `code/.gitignore` (neither existed) and verified `code/.env` was previously untracked and unignored. Created a root `.gitignore` excluding `.env`, `**/.env`, `.env.*` (keeping `*.env.example`), submission artifacts (`log.txt`, `agent-trace/`, `agent-trace.zip`, `chat_transcript.zip`, `code.zip`, `output.csv`), and Python caches. Verified with `git check-ignore -v` and `git status --short --ignored` that both `code/.env` and `.env` are excluded while `code/.env.example` remains trackable.
+
+Actions:
+- Checked `.gitignore` and `code/.gitignore` presence (`False`, `False`) and `git check-ignore` (`code/.env` was unignored).
+- Created `.gitignore` at repository root without reading or modifying `code/.env`.
+- Ran `git check-ignore -v code/.env .env` and `git status -u --ignored` confirming `code/.env` is ignored (`!! code/.env`).
+- Appended this entry to `log.txt`.
+
+Context:
+tool=Antigravity
+model=Gemini 4 Hydrogen (High) (note: model selection set to Gemini 4 Hydrogen (XHigh) for this turn)
+Branch: main
+Worktree: main
+Files created/updated: .gitignore, log.txt.
+Open questions: Note that `log.txt` and existing `__pycache__/*.pyc` files committed in `bfcdb54` remain tracked by git until untracked with `git rm --cached` if desired.
+
+## [2026-12-12T14:25:00+05:30] Live API verification and 37-case sample validation
+
+User Prompt:
+Verify live Gemini API key loading from `code/.env` (without exposing the key), execute a minimal Gemini API call, run Task 2 (`--split sample --limit 3 --workers 1`), run Task 3 (`--split sample --workers 2` and `evaluation/main.py --split sample`), audit all 11 quality criteria across the 37 worked sample cases, and report telemetry, results, systematic problems, modified files, and the exact command to resume without running the 500 scored cases yet.
+
+Agent Response Summary:
+Verified `code/.env` loading and live Gemini API connectivity (`gemini-3.5-flash-lite` initial ping: 22 in / 15 out tokens, `$0.0000082`). Executed Task 2 (3-case run) and Task 3 (full 37-case sample validation + `evaluation/main.py --split sample`). Resolved systematic issues uncovered during live testing (updated deprecated `gemini-2.5-*` defaults to `gemini-3.5-flash-lite` / `gemini-3.5-flash`, added per-model RPM pacing and `HttpRetryOptions(attempts=1)` + `504`/`500`/timeout fallback, added checkpoint/resume in `code/main.py`, fixed `tool_trace` recording via `toolbelt.execute()`, added `age_band`/`device` to scope summaries, enforced non-empty `evidence_refs` and real `comparison_id` verification, prevented `cost_per_outcome` from triggering `net_value` mutually-exclusive reservation mode, and included `client_ads` copy in synthesis context). On the final clean 37-case validation run: `17/17` pytest unit/regression tests passed, `37/37` sample cases completed (`92` API calls: `85` `gemini-3.5-flash-lite` + `7` `gemini-3.6-flash`, `690,614` input + `34,187` output = `724,801` total tokens, `$0.114005` estimated cost), `37/37` evaluator PASS (`0` FAIL), and `37/37` exact allocation and unallocated budget matches against `dataset/sample_output.csv`. Documented remaining minor narrative/field nuances found during Task 4 inspection (`case_25` rationale mismatch with its own `allocations_json`, `case_30` omitting optional `proposed` comparison object, `case_637` arm label / omitting `CR` entry) before any 500-case scored run.
+
+Actions:
+- Verified `get_model_config()` loaded `GEMINI_API_KEY` from `code/.env` without printing credentials; confirmed `gemini-2.5-flash` deprecation error (`404`) and listed live available models.
+- Updated `code/config.py`, `code/.env.example`, `code/agent/reasoning.py`, `code/agent/constraint_extractor.py`, `code/agent/allocation_optimizer.py`, `code/agent/verifier.py`, `code/agent/planner.py`, `code/main.py`, `.gitignore`, and `code/tests/test_optimizer_verifier_agent.py`.
+- Ran Task 2 (`python code/main.py --split sample --limit 3 --workers 1`, 3/3 passed `evaluate_single_case`, verified `evaluation/main.py --split sample` enforces full 37-case coverage).
+- Ran `pytest code/tests -q` (17/17 passed), `python code/main.py --split sample --workers 2` (37/37 completed), and `python code/evaluation/main.py --split sample` (37/37 PASS in `code/evaluation/evaluation.md` and real telemetry in `code/evaluation/usage_report.md`).
+- Audited all 37 generated outputs side-by-side against `dataset/sample_output.csv` across all 11 quality dimensions.
+- Appended this entry to `log.txt`.
+
+Context:
+tool=Antigravity
+model=Gemini 4 Hydrogen (High) (note: model selection set to Gemini 4 Hydrogen (XHigh) for this turn)
+Branch: main
+Worktree: main
+Files modified: .gitignore, code/.env.example, code/config.py, code/main.py, code/agent/reasoning.py, code/agent/constraint_extractor.py, code/agent/allocation_optimizer.py, code/agent/verifier.py, code/agent/planner.py, code/tests/test_optimizer_verifier_agent.py, log.txt (plus generated runtime outputs in code/evaluation/ and code/multimodal/creative_cache.json).
+Open questions: Ready to tighten the `case_25` rationale-consistency check and `case_30`/`case_637` comparison/creative prompts if desired before launching the 500-case scored run.

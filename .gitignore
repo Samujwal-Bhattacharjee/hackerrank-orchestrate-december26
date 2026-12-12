@@ -1,0 +1,28 @@
+# Environment & secrets (never commit credentials)
+.env
+**/.env
+.env.*
+!**/.env.example
+!*.env.example
+
+# Submission artifacts & transcripts (per AGENTS.md / SUBMISSION.md)
+log.txt
+agent-trace/
+agent-trace.zip
+chat_transcript.zip
+code.zip
+output.csv
+submission-stage/
+code/evaluation/traces_*.jsonl
+code/evaluation/usage_*.json
+code/evaluation/*_output.generated.csv
+code/evaluation/*.checkpoint.*
+
+# Python / caches / virtualenvs
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+.DS_Store
+

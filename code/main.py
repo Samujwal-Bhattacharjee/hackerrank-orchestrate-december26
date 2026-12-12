@@ -49,6 +49,7 @@ def run_pipeline(
     limit: int | None = None,
     workers: int = 4,
     case_ids: list[str] | None = None,
+    resume: bool = False,
 ) -> dict[str, Any]:
     """Execute the live LLM agent pipeline on 'sample' or 'scored' requests."""
     model_cfg = get_model_config()
@@ -68,22 +69,59 @@ def run_pipeline(
     if limit is not None:
         requests = requests[:limit]
 
+    EVALUATION_DIR.mkdir(parents=True, exist_ok=True)
+    checkpoint_traces = EVALUATION_DIR / f"traces_{split}.checkpoint.jsonl"
+    checkpoint_usage = EVALUATION_DIR / f"usage_{split}.checkpoint.json"
+
     tracker = UsageTracker()
+    results_by_case: dict[str, dict[str, Any]] = {}
+    if resume and checkpoint_traces.exists():
+        for line in checkpoint_traces.read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                obj = json.loads(line)
+                results_by_case[obj["row"]["case_id"]] = obj
+        if checkpoint_usage.exists():
+            from agent.reasoning import ModelCallRecord
+            u_data = json.loads(checkpoint_usage.read_text(encoding="utf-8"))
+            for c in u_data.get("calls", []):
+                tracker.calls.append(ModelCallRecord(**c))
+    elif not resume and checkpoint_traces.exists():
+        checkpoint_traces.unlink()
+
     llm_client = LLMClient(model_cfg, tracker=tracker)
     cache = MediaCache()
     inspector = MediaInspector(llm_client=llm_client, cache=cache)
     planner = CampaignAgentPlanner(repo=repo, llm_client=llm_client, media_inspector=inspector)
 
-    results_by_case: dict[str, dict[str, Any]] = {}
+    pending = [r for r in requests if r.case_id not in results_by_case]
+    total = len(requests)
+    done_cnt = len(results_by_case)
+
+    def _save_checkpoint(res_obj: dict[str, Any]) -> None:
+        with checkpoint_traces.open("a", encoding="utf-8", newline="\n") as cf:
+            cf.write(json.dumps(res_obj, ensure_ascii=False) + "\n")
+        checkpoint_usage.write_text(
+            json.dumps({"calls": tracker.to_json()}, ensure_ascii=False),
+            encoding="utf-8",
+        )
+
     if workers <= 1:
-        for req in requests:
-            results_by_case[req.case_id] = planner.solve_case(req)
+        for req in pending:
+            done_cnt += 1
+            print(f"[{done_cnt}/{total}] solving {req.case_id} ({req.campaign_id})...", file=sys.stderr, flush=True)
+            res_obj = planner.solve_case(req)
+            results_by_case[req.case_id] = res_obj
+            _save_checkpoint(res_obj)
     else:
         with ThreadPoolExecutor(max_workers=workers) as pool:
-            futs = {pool.submit(planner.solve_case, req): req.case_id for req in requests}
+            futs = {pool.submit(planner.solve_case, req): req.case_id for req in pending}
             for fut in as_completed(futs):
                 cid = futs[fut]
-                results_by_case[cid] = fut.result()
+                res_obj = fut.result()
+                results_by_case[cid] = res_obj
+                _save_checkpoint(res_obj)
+                done_cnt += 1
+                print(f"[{done_cnt}/{total}] finished {cid}", file=sys.stderr, flush=True)
 
     ordered_results = [results_by_case[r.case_id] for r in requests]
     ordered_rows = [res["row"] for res in ordered_results]
@@ -154,6 +192,11 @@ def main(argv: list[str] | None = None) -> int:
         dest="case_ids",
         help="Run only specific case_id(s) (repeatable).",
     )
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="Resume from checkpoint files in code/evaluation/ if present.",
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -163,6 +206,7 @@ def main(argv: list[str] | None = None) -> int:
             limit=args.limit,
             workers=args.workers,
             case_ids=args.case_ids,
+            resume=args.resume,
         )
     except RuntimeError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)

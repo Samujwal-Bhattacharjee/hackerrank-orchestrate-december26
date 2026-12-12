@@ -55,17 +55,28 @@ class EvidenceRefItem(BaseModel):
     detail: str
 
 
+class BlockedPair(BaseModel):
+    ad_id: str
+    scope_id: str
+
+
 class AgentSynthesisOutput(BaseModel):
     """Structured narrative, creative, comparison, and citation output from the LLM agent."""
 
-    blocked_pairs: list[list[str]] = Field(
+    rationale: str = Field(
+        description="Concise, accurate rationale covering objective, secondary limit, exclusions/pending items, and budget."
+    )
+    evidence_refs: list[EvidenceRefItem] = Field(
+        min_length=1,
+        max_length=25,
+        description="Required non-empty list of cited source_ids from retrieved_source_ids with supporting details.",
+    )
+    blocked_pairs: list[BlockedPair] = Field(
         default_factory=list,
-        description="Optional list of [ad_id, scope_id] pairs that must be excluded due to market/language/creative mismatch.",
+        description="Optional list of {ad_id, scope_id} pairs that must be excluded due to market/language/creative mismatch.",
     )
     creative_recommendations: list[CreativeRecommendationItem] = Field(default_factory=list)
     comparisons: list[ComparisonItem] = Field(default_factory=list)
-    evidence_refs: list[EvidenceRefItem] = Field(default_factory=list)
-    rationale: str
 
 
 def build_pooled_ab_comparisons(
@@ -161,19 +172,22 @@ class CampaignAgentPlanner:
         """Run the full bounded agent pipeline for a single MarketingRequest."""
         toolbelt = CaseToolbelt(request, self.repo, self.media_inspector)
 
-        # 1. Retrieve baseline case records through the cutoff-enforced toolbelt
-        brief = toolbelt.get_campaign_brief()
-        scopes_res = toolbelt.get_case_scopes(include_peer=True)
-        perf_res = toolbelt.get_ad_performance(include_peer=True)
-        out_res = toolbelt.get_outcome_reports(include_peer=True)
-        sec_res = toolbelt.get_secondary_reports(include_all_metrics=False)
-        limits_res = toolbelt.get_ad_limits()
-        ab_res = toolbelt.get_ab_tests()
+        # 1. Retrieve baseline case records through the cutoff-enforced toolbelt.execute() so tool_call_log captures them
+        brief = toolbelt.execute("get_campaign_brief", {})
+        scopes_res = toolbelt.execute("get_case_scopes", {"include_peer": True})
+        perf_res = toolbelt.execute("get_ad_performance", {"include_peer": True})
+        out_res = toolbelt.execute("get_outcome_reports", {"include_peer": True})
+        sec_res = toolbelt.execute("get_secondary_reports", {"include_all_metrics": False})
+        limits_res = toolbelt.execute("get_ad_limits", {})
+        ab_res = toolbelt.execute("get_ab_tests", {})
 
         scopes = scopes_res["client_scopes"]
-        ads = perf_res["ads"] + perf_res.get("peer_ads", [])
         deliveries = perf_res["deliveries"]
         deliv_by_id = {d["delivery_id"]: d for d in deliveries}
+        delivered_ad_ids = {d["ad_id"] for d in deliveries}
+        relevant_ads = [
+            a for a in perf_res["ads"] if a["ad_id"] in delivered_ad_ids
+        ] + perf_res.get("peer_ads", [])
 
         # Reconstruct cutoff-safe dicts keyed for deterministic math
         raw_out = self.repo.get_raw_outcome_reports([d["delivery_id"] for d in deliveries])
@@ -192,7 +206,7 @@ class CampaignAgentPlanner:
             request=request,
             brief_dict=brief,
             scopes=scopes,
-            ads=ads,
+            ads=relevant_ads,
             limits_data=limits_res,
             outcome_snaps=out_res["latest_snapshots"],
             ab_test_rows=ab_res["ab_test_rows"],
@@ -204,16 +218,33 @@ class CampaignAgentPlanner:
             (cr.ad_id, cr.scope_id): cr.crop_top_pct for cr in constraints.crop_restrictions
         }
         inspected_creatives: list[dict[str, Any]] = []
-        ad_ids_to_inspect = list(dict.fromkeys(constraints.creative_ad_ids_to_inspect))
-        if constraints.needs_creative_inspection and not ad_ids_to_inspect:
-            ad_ids_to_inspect = sorted({d["ad_id"] for d in deliveries})
+        allowed_inspect_ids = delivered_ad_ids | {a["ad_id"] for a in perf_res.get("peer_ads", [])}
+        ad_ids_to_inspect = [
+            aid
+            for aid in dict.fromkeys(constraints.creative_ad_ids_to_inspect)
+            if aid in allowed_inspect_ids
+        ]
+        if (
+            constraints.needs_creative_inspection
+            or len(perf_res["video_segment_metrics"]) > 0
+            or len(constraints.crop_restrictions) > 0
+        ) and not ad_ids_to_inspect:
+            ad_ids_to_inspect = sorted(delivered_ad_ids)
             if constraints.needs_peer_benchmark_check:
                 ad_ids_to_inspect.extend(a["ad_id"] for a in perf_res.get("peer_ads", []))
+        elif len(perf_res["video_segment_metrics"]) > 0:
+            # Ensure video ads with segment metrics are always inspected visually (cached by SHA-256)
+            seg_deliv_ids = {s["delivery_id"] for s in perf_res["video_segment_metrics"]}
+            for d in deliveries:
+                if d["delivery_id"] in seg_deliv_ids and d["ad_id"] not in ad_ids_to_inspect:
+                    ad_ids_to_inspect.append(d["ad_id"])
         for aid in ad_ids_to_inspect:
             crop_pct = crop_map.get((aid, None))
             if crop_pct is None:
                 crop_pct = next((v for (k_ad, _), v in crop_map.items() if k_ad == aid), None)
-            inspected_creatives.append(toolbelt.inspect_creative(aid, crop_top_pct=crop_pct))
+            inspected_creatives.append(
+                toolbelt.execute("inspect_creative", {"ad_id": aid, "crop_top_pct": crop_pct})
+            )
 
         # 4. Compute deterministic ad-scope metrics (with variant overrides from constraints)
         grouped_delivs: dict[tuple[str, str], list[dict[str, Any]]] = {}
@@ -266,6 +297,7 @@ class CampaignAgentPlanner:
             request=request,
             brief=brief,
             scopes=scopes,
+            client_ads=[a for a in perf_res["ads"] if a["ad_id"] in delivered_ad_ids],
             ad_scope_metrics=ad_scope_metrics,
             candidates=candidates_initial,
             optimization=opt_initial,
@@ -280,19 +312,30 @@ class CampaignAgentPlanner:
             retrieved_source_ids=sorted(toolbelt.retrieved_source_ids),
         )
 
-        synthesis, tool_trace = self.llm.run_tool_loop(
-            case_id=request.case_id,
-            purpose="synthesize_plan",
-            system_prompt=self.system_prompt,
-            user_prompt=synthesis_context,
-            tool_schemas=TOOL_SCHEMAS,
-            tool_executor=toolbelt.execute,
-            final_schema=AgentSynthesisOutput,
-            tier=tier,
-        )
+        if constraints.complexity_tier == "complex":
+            synthesis, tool_trace = self.llm.run_tool_loop(
+                case_id=request.case_id,
+                purpose="synthesize_plan",
+                system_prompt=self.system_prompt,
+                user_prompt=synthesis_context,
+                tool_schemas=TOOL_SCHEMAS,
+                tool_executor=toolbelt.execute,
+                final_schema=AgentSynthesisOutput,
+                tier=tier,
+            )
+        else:
+            synthesis = self.llm.generate_structured(
+                case_id=request.case_id,
+                purpose="synthesize_plan",
+                system_prompt=self.system_prompt,
+                user_prompt=synthesis_context,
+                schema=AgentSynthesisOutput,
+                tier=tier,
+            )
+            tool_trace = []
 
         # If LLM identified creative/market-blocked pairs (e.g. wrong parlour or crop issue), re-solve optimizer
-        blocked = {(pair[0], pair[1]) for pair in synthesis.blocked_pairs if len(pair) == 2}
+        blocked = {(pair.ad_id, pair.scope_id) for pair in synthesis.blocked_pairs}
         candidates_final = evaluate_candidates(
             request, scopes, ad_scope_metrics, resolved_limits, constraints, blocked_pairs=blocked
         )
@@ -325,9 +368,11 @@ class CampaignAgentPlanner:
             scopes=scopes,
         )
 
+        repair_history: list[list[str]] = []
         for repair_idx in range(self.llm.config.max_repair_attempts):
             if report.passed:
                 break
+            repair_history.append(list(report.errors))
             repair_prompt = (
                 f"{synthesis_context}\n\n"
                 f"VERIFIER FAILED ON ATTEMPT {repair_idx + 1} WITH ERRORS:\n"
@@ -342,7 +387,7 @@ class CampaignAgentPlanner:
                 schema=AgentSynthesisOutput,
                 tier="strong",
             )
-            blocked = {(p[0], p[1]) for p in synthesis.blocked_pairs if len(p) == 2}
+            blocked = {(p.ad_id, p.scope_id) for p in synthesis.blocked_pairs}
             candidates_final = evaluate_candidates(
                 request, scopes, ad_scope_metrics, resolved_limits, constraints, blocked_pairs=blocked
             )
@@ -374,6 +419,7 @@ class CampaignAgentPlanner:
         return {
             "row": plan_row,
             "verification": asdict(report),
+            "repair_history": repair_history,
             "tool_trace": toolbelt.tool_call_log + tool_trace,
             "constraints": constraints.model_dump(),
             "retrieved_source_ids": sorted(toolbelt.retrieved_source_ids),
@@ -431,8 +477,6 @@ class CampaignAgentPlanner:
                     )
                 if "fits_deadline" in test_feasibility:
                     obj["fits_deadline"] = test_feasibility["fits_deadline"]
-                elif item.fits_deadline is not None:
-                    obj["fits_deadline"] = item.fits_deadline
             comp_list.append(obj)
 
         refs_list = [{"source_id": r.source_id, "detail": r.detail} for r in synthesis.evidence_refs]
@@ -448,40 +492,115 @@ class CampaignAgentPlanner:
         }
 
     def _build_synthesis_prompt(self, **kwargs: Any) -> str:
-        # Serialize metrics cleanly for LLM reasoning
-        serializable = dict(kwargs)
+        # Serialize compact, deduplicated evidence packet for LLM reasoning
+        req = kwargs["request"]
         metrics_clean = []
         for m in kwargs["ad_scope_metrics"]:
-            mc = dict(m)
-            mc["primary"] = m["primary"].to_primary_dict()
-            mc["secondary"] = m["secondary"].to_secondary_dict(include_counts=True)
-            metrics_clean.append(mc)
-        serializable["ad_scope_metrics"] = metrics_clean
-        serializable["candidates"] = [asdict(c) for c in kwargs["candidates"]]
-        serializable["optimization"] = {
-            "allocations": kwargs["optimization"]["allocations"],
-            "unallocated_budget_usd": kwargs["optimization"]["unallocated_budget_usd"],
-        }
-        req = kwargs["request"]
-        serializable["request"] = {
-            "case_id": req.case_id,
-            "campaign_id": req.campaign_id,
-            "question": req.question,
-            "as_of": req.as_of,
-            "decision_deadline": req.decision_deadline,
-            "budget_usd": req.budget_usd,
-            "objective": req.objective,
-            "success_event": req.success_event,
-            "outcome_value_usd": req.outcome_value_usd,
-            "incentive_cost_usd": req.incentive_cost_usd,
-            "secondary_metric": req.secondary_metric,
-            "secondary_operator": req.secondary_operator,
-            "secondary_limit_pct": req.secondary_limit_pct,
+            metrics_clean.append(
+                {
+                    "ad_id": m["ad_id"],
+                    "scope_id": m["scope_id"],
+                    "delivery_ids": m["delivery_ids"],
+                    "delivery_dates": m["delivery_dates"],
+                    "spend_usd": m["spend_usd"],
+                    "impressions": m["impressions"],
+                    "clicks": m["clicks"],
+                    "ctr_pct": m["ctr_pct"],
+                    "qualifying_outcomes": m["qualifying_outcomes"],
+                    "funnel_events": m["funnel_events"],
+                    "funnel_details": m["funnel_details"],
+                    "measurement_definitions": m["measurement_definitions"],
+                    "primary": m["primary"].to_primary_dict(),
+                    "secondary": m["secondary"].to_secondary_dict(include_counts=True),
+                    "secondary_settles_on": m["secondary_settles_on"],
+                    "tolerance_threshold_count": m["tolerance_threshold_count"],
+                    "outcome_report_ids": m["outcome_report_ids"],
+                    "secondary_report_ids": m["secondary_report_ids"],
+                }
+            )
+
+        compact_scopes = [
+            {
+                "scope_id": s["scope_id"],
+                "country": s["country"],
+                "region": s["region"],
+                "audience": s["audience"],
+                "platform": s["platform"],
+                "channel": s["channel"],
+                "device": s["device"],
+                "os": s["os"],
+                "language": s["language"],
+                "age_band": s["age_band"],
+                "eligible": s["eligible"],
+                "max_spend_usd": s["max_spend_usd"],
+            }
+            for s in kwargs["scopes"]
+        ]
+
+        serializable = {
+            "request": {
+                "case_id": req.case_id,
+                "campaign_id": req.campaign_id,
+                "question": req.question,
+                "as_of": req.as_of,
+                "decision_deadline": req.decision_deadline,
+                "budget_usd": req.budget_usd,
+                "objective": req.objective,
+                "success_event": req.success_event,
+                "outcome_value_usd": req.outcome_value_usd,
+                "incentive_cost_usd": req.incentive_cost_usd,
+                "secondary_metric": req.secondary_metric,
+                "secondary_operator": req.secondary_operator,
+                "secondary_limit_pct": req.secondary_limit_pct,
+            },
+            "brief": kwargs["brief"],
+            "scopes": compact_scopes,
+            "client_ads": [
+                {
+                    "ad_id": a["ad_id"],
+                    "brand": a["brand"],
+                    "ad_copy": a["ad_copy"],
+                    "cta": a["cta"],
+                    "media_paths": a["media_paths"],
+                }
+                for a in kwargs.get("client_ads", [])
+            ],
+            "ad_scope_metrics": metrics_clean,
+            "candidates": [
+                {
+                    "ad_id": c.ad_id,
+                    "scope_id": c.scope_id,
+                    "effective_cap_usd": c.effective_cap_usd,
+                    "is_eligible_for_funding": c.is_eligible_for_funding,
+                    "ineligible_reason": c.ineligible_reason,
+                    "projection": c.projection,
+                }
+                for c in kwargs["candidates"]
+            ],
+            "optimization": {
+                "allocations": kwargs["optimization"]["allocations"],
+                "unallocated_budget_usd": kwargs["optimization"]["unallocated_budget_usd"],
+            },
+            "limits": kwargs["limits_res"]["limits"],
+            "pooled_ab_comparisons": kwargs["pooled_ab"],
+            "video_segment_metrics": kwargs["video_segments"],
+            "inspected_creatives": kwargs["inspected_creatives"],
+            "peer_ads": kwargs["peer_ads"],
+            "peer_deliveries": kwargs["peer_deliveries"],
+            "peer_outcomes": kwargs["peer_outcomes"],
+            "test_feasibility": kwargs["test_feasibility"],
+            "retrieved_source_ids": kwargs["retrieved_source_ids"],
         }
         return (
-            "Analyze this marketing request using the verified, cutoff-filtered evidence below. "
-            "You may call inspect_creative() or other retrieval tools if any detail needs deeper checking. "
-            "Return creative_recommendations, comparisons, evidence_refs (citing only source_ids in retrieved_source_ids), "
-            "any blocked_pairs (if creative copy/image/crop violates a market/language rule), and a concise rationale.\n\n"
+            "Analyze this marketing request using the cutoff-filtered evidence packet below. "
+            "All baseline DB tables up to as_of have already been retrieved into this packet; "
+            "ONLY call retrieval tools (e.g. inspect_creative or get_secondary_reports) if you still need an uninspected creative or missing detail, "
+            "otherwise reply with just 'READY' (do not draft JSON yet) so we move straight to final validated JSON synthesis.\n"
+            "Requirements:\n"
+            "1. Only cite source_ids present in retrieved_source_ids. Include case_id and key scope/report/limit/ab-test/creative source_ids.\n"
+            "2. Include creative_recommendations ONLY when the request asks for a creative edit, opening change, copy/visual test, new creative brief, or flags a creative/crop/market/language violation (emit [] otherwise). When recommending a copy edit, cite exact sentences from client_ads[].ad_copy; when recommending a video opening/edit, cite exact timestamps from video_segment_metrics / inspected_creatives.\n"
+            "3. Include comparisons ONLY when warranted: use status='analyzed' ONLY for real comparison_ids present in pooled_ab_comparisons (NEVER invent a comparison_id; if pooled_ab_comparisons is empty, emit NO analyzed comparison); use status='proposed' ONLY when a follow-up test is requested or needed (and do NOT set estimated_cost_usd unless test prices are explicitly given).\n"
+            "4. Populate blocked_pairs ONLY if creative copy/image/crop violates a scope/market/language/artwork restriction.\n"
+            "5. Write a concise, accurate rationale covering objective, secondary limit, pending/excluded caveats, and budget.\n\n"
             + json.dumps(serializable, ensure_ascii=False, default=str)
         )
