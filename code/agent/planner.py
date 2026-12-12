@@ -293,6 +293,14 @@ class CampaignAgentPlanner:
             s for s in out_res["latest_snapshots"] if s["delivery_id"] in peer_delivery_ids
         ]
 
+        ads_by_id = perf_res.get("all_ads_by_id") or {a["ad_id"]: a for a in perf_res["ads"] + perf_res.get("peer_ads", [])}
+        inspected_by_ad = {item["ad_id"]: item for item in inspected_creatives if "ad_id" in item}
+        allow_proposed = bool(
+            constraints.proposed_test_spec.test_requested
+            or len(pooled_ab) > 0
+            or constraints.creative_edit_or_brief_requested
+        )
+
         synthesis_context = self._build_synthesis_prompt(
             request=request,
             brief=brief,
@@ -309,6 +317,8 @@ class CampaignAgentPlanner:
             peer_deliveries=perf_res.get("peer_deliveries", []),
             peer_outcomes=peer_outcomes,
             test_feasibility=test_feasibility,
+            test_requested=constraints.proposed_test_spec.test_requested,
+            allow_proposed_comparison=allow_proposed,
             retrieved_source_ids=sorted(toolbelt.retrieved_source_ids),
         )
 
@@ -369,6 +379,9 @@ class CampaignAgentPlanner:
             delivered_ad_ids=delivered_ad_ids,
             proposed_test_requested=constraints.proposed_test_spec.test_requested,
             creative_edit_requested=constraints.creative_edit_or_brief_requested,
+            allow_proposed_comparison=allow_proposed,
+            ads_by_id=ads_by_id,
+            inspected_creatives_by_ad=inspected_by_ad,
         )
 
         repair_history: list[list[str]] = []
@@ -420,6 +433,9 @@ class CampaignAgentPlanner:
                 delivered_ad_ids=delivered_ad_ids,
                 proposed_test_requested=constraints.proposed_test_spec.test_requested,
                 creative_edit_requested=constraints.creative_edit_or_brief_requested,
+                allow_proposed_comparison=allow_proposed,
+                ads_by_id=ads_by_id,
+                inspected_creatives_by_ad=inspected_by_ad,
             )
 
         return {
@@ -620,6 +636,8 @@ class CampaignAgentPlanner:
             "peer_deliveries": kwargs["peer_deliveries"],
             "peer_outcomes": kwargs["peer_outcomes"],
             "test_feasibility": kwargs["test_feasibility"],
+            "test_requested": kwargs.get("test_requested", False),
+            "allow_proposed_comparison": kwargs.get("allow_proposed_comparison", False),
             "retrieved_source_ids": kwargs["retrieved_source_ids"],
         }
         return (
@@ -629,8 +647,8 @@ class CampaignAgentPlanner:
             "otherwise reply with just 'READY' (do not draft JSON yet) so we move straight to final validated JSON synthesis.\n"
             "Requirements:\n"
             "1. Only cite source_ids present in retrieved_source_ids. Include case_id and key scope/report/limit/ab-test/creative source_ids.\n"
-            "2. Include creative_recommendations whenever the request asks for a creative edit, opening change, copy/visual test, testable sentence, new creative brief, or flags a creative/crop/market/language violation (emit [] otherwise). Anchor edits on a funded/eligible delivered ad when available; cite exact sentences from client_ads[].ad_copy or exact timestamps from video_segment_metrics / inspected_creatives.\n"
-            "3. Include comparisons ONLY when warranted: use status='analyzed' ONLY for real comparison_ids present in pooled_ab_comparisons (NEVER invent a comparison_id; if pooled_ab_comparisons is empty, emit NO analyzed comparison); ALWAYS include a status='proposed' comparison when the request asks to propose, sketch, draft, or write a testable creative/copy change or follow-up experiment. For a copy/creative edit test on an existing ad (e.g. ad_X), name the two arms descriptively such as ['Current ad_X copy', 'ad_X with <specific edit>'] and NEVER cite undelivered ad_ids; do NOT set estimated_cost_usd unless test prices are explicitly given.\n"
+            "2. Include creative_recommendations ONLY when the request asks for a creative edit, opening change, copy/visual test, testable sentence, new creative brief, or flags a creative/crop/market/language violation (emit [] otherwise). Anchor edits on a funded/eligible delivered ad when available; for creative_recommendations[].reference on ad_X, ONLY quote text from client_ads[ad_X].ad_copy or ad_X's OWN inspected media/video_segments — NEVER borrow copy from a sibling ad (or omit reference if adding a net-new sentence).\n"
+            "3. Include comparisons ONLY when warranted: use status='analyzed' ONLY for real comparison_ids present in pooled_ab_comparisons (NEVER invent a comparison_id; if pooled_ab_comparisons is empty, emit NO analyzed comparison). ONLY emit status='proposed' when test_requested is true or pooled_ab_comparisons has a confounded/incomplete test needing a follow-up (emit [] when allow_proposed_comparison is false — NEVER invent unsolicited proposed tests on pure allocation/math requests). For a copy/creative edit test on ad_X, name the two arms descriptively such as ['Current ad_X copy', 'ad_X with <specific edit>'] and NEVER cite undelivered ad_ids; do NOT set estimated_cost_usd unless test prices are explicitly given.\n"
             "4. Populate blocked_pairs ONLY if creative copy/image/crop violates a scope/market/language/artwork restriction.\n"
             "5. Your rationale MUST strictly agree with verified_allocation_summary (funded_placements, allocated_total_usd, unallocated_budget_usd, and secondary.meets_limit). Even if the user question describes a reviewer's mistaken rule or boundary concern, report the verified operator outcome and actual committed allocations accurately.\n\n"
             + json.dumps(serializable, ensure_ascii=False, default=str)

@@ -143,6 +143,16 @@ def evaluate_single_case(
         request, scopes, recomputed_metrics, resolved_limits, constraints
     )
 
+    campaign_ads = repo.get_ads_for_campaign(request.campaign_id)
+    ads_by_id = {a["ad_id"]: a for a in campaign_ads}
+    allow_proposed: Optional[bool] = None
+    if trace_entry is not None and trace_entry.get("constraints"):
+        allow_proposed = bool(
+            constraints.proposed_test_spec.test_requested
+            or len(ab_rows) > 0
+            or constraints.creative_edit_or_brief_requested
+        )
+
     ver_report = verify_case_plan(
         request=request,
         plan=row,
@@ -153,6 +163,8 @@ def evaluate_single_case(
         delivered_ad_ids={d["ad_id"] for d in deliveries},
         proposed_test_requested=constraints.proposed_test_spec.test_requested,
         creative_edit_requested=constraints.creative_edit_or_brief_requested,
+        allow_proposed_comparison=allow_proposed,
+        ads_by_id=ads_by_id,
     )
 
     evidence_errors: list[str] = []

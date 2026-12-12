@@ -127,3 +127,26 @@ Branch: main
 Worktree: main
 Files changed: .gitignore, code/.env.example, code/config.py, code/agent/constraint_extractor.py, code/agent/planner.py, code/agent/reasoning.py, code/agent/verifier.py, code/evaluation/main.py, code/evaluation/evaluation.md, code/evaluation/usage_report.md, code/prompts/system_prompt.md, code/tests/test_optimizer_verifier_agent.py, log.txt (plus git index deletions for tracked *.pyc and code/multimodal/creative_cache.json).
 Open questions: Stopped before running the 500 scored requests pending user review.
+
+## [2026-12-12T21:30:00+05:30] Final pre-flight: creative grounding, comparison gating, and git cleanup
+
+User Prompt:
+Final pre-flight before running the 500 scored requests: 1. Fix creative evidence grounding (creative recommendations must reference the actual ad_variant_id's own ad_copy or inspected media; never borrow copy from sibling/unrelated ads; add regression test). 2. Fix comparison generation (do not generate proposed A/B comparisons unless requested/warranted; preserve mandatory proposed tests; add regression test). 3. Recheck case_25, case_30, and case_637. 4. Run `.\.venv\Scripts\python.exe -m pytest code\tests -q`. 5. Run only case_25 and case_30 live and inspect creative recommendations and comparisons. 6. Verify git cleanup (.gitignore, .env.example included, tracked caches removed, code/.env never committed/exposed, evaluation reports and log.txt preserved). 7. Append this turn to log.txt. 8. Report test results and git status without running the 500 scored cases yet.
+
+Agent Response Summary:
+Implemented deterministic creative evidence grounding (`_check_creative_grounding`) and comparison generation gating (`allow_proposed_comparison` + tightened `ConstraintExtractor` rules) across `code/agent/verifier.py`, `code/agent/planner.py`, `code/agent/constraint_extractor.py`, and `code/evaluation/main.py`, plus `test_verifier_rejects_borrowed_sibling_copy_and_unsolicited_proposed_tests` in `code/tests/test_optimizer_verifier_agent.py`. All 19 tests passed inside `.venv` (`19 passed in 5.47s`). Ran live `case_25` and `case_30` inside `.venv` (both `VERDICT=PASS`, `0` repairs, `6` API calls, `$0.017678`): `case_25` emitted `CP: []`, `CR: []`, and consistent `$65` / `$106` rationale (`94.0% >= 94.0%` + `46/50 = 92.0%`); `case_30` emitted `CR` citing `ad_136`'s own `ad_copy` (`source_id: ad_136`) and `CP` (`status: proposed`, grounded arms on `ad_136`). Re-evaluated saved `case_637` under the updated evaluator (`VERDICT=PASS`). Verified `.gitignore` excludes `.venv/`, `.env`, `__pycache__/`, `*.pyc`, `.pytest_cache/`, and `creative_cache.json` while keeping `code/.env.example`, `code/evaluation/evaluation.md`, `code/evaluation/usage_report.md`, and `log.txt` preserved and tracked caches removed from the index.
+
+Actions:
+- Edited `code/agent/constraint_extractor.py`, `code/agent/verifier.py`, `code/agent/planner.py`, `code/evaluation/main.py`, and `code/tests/test_optimizer_verifier_agent.py`.
+- Ran `.\.venv\Scripts\python.exe -m pytest code\tests -q` (`19 passed`).
+- Executed live targeted check on `case_25` and `case_30` + re-evaluation of saved `case_637` inside `.venv` (all 3 `VERDICT=PASS`).
+- Verified git index exclusions (`git ls-files` confirms 0 tracked `.pyc`, `__pycache__`, `.venv`, `code/.env`, or `creative_cache.json`; `code/.env.example`, `evaluation.md`, `usage_report.md`, and `log.txt` preserved).
+- Appended this entry to `log.txt`.
+
+Context:
+tool=Antigravity
+model=Gemini 4 Hydrogen (High) (note: model selection set to Gemini 4 Hydrogen (XHigh) for this turn)
+Branch: main
+Worktree: main
+Files changed: code/agent/constraint_extractor.py, code/agent/planner.py, code/agent/verifier.py, code/evaluation/main.py, code/tests/test_optimizer_verifier_agent.py, log.txt.
+Open questions: Stopped before running the 500 scored cases pending user confirmation.

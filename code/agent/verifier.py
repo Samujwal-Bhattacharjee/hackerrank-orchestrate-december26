@@ -84,6 +84,90 @@ def _check_rationale_consistency(
     return errs
 
 
+def _norm_text(s: str) -> str:
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9\s]", " ", s.lower())).strip()
+
+
+def _check_creative_grounding(
+    *,
+    creatives: list[dict[str, Any]],
+    ads_by_id: Optional[dict[str, dict[str, Any]]],
+    inspected_creatives_by_ad: Optional[dict[str, dict[str, Any]]],
+) -> list[str]:
+    """Ensure creative recommendations cite the ad_variant_id's own copy or media, never a sibling ad's copy."""
+    if not ads_by_id:
+        return []
+    errs: list[str] = []
+    # Build sibling campaign ad copy sentences (>= 18 chars normalized) for cross-ad borrow detection
+    sibling_sentences: list[tuple[str, str]] = []
+    for oid, oad in ads_by_id.items():
+        if oad.get("ad_source") != "campaign" or not oad.get("ad_copy"):
+            continue
+        for sent in re.split(r"(?<=[.!?])\s+|\n+", str(oad["ad_copy"])):
+            ns = _norm_text(sent)
+            if len(ns) >= 18:
+                sibling_sentences.append((oid, ns))
+
+    for rec in creatives:
+        aid = rec.get("ad_variant_id")
+        if aid is None:
+            continue
+        if aid not in ads_by_id:
+            errs.append(f"Creative recommendation references unknown ad_variant_id '{aid}'")
+            continue
+        ad_obj = ads_by_id[aid]
+        own_copy = str(ad_obj.get("ad_copy") or "").strip()
+        own_copy_norm = _norm_text(own_copy)
+
+        own_media_texts: list[str] = []
+        if inspected_creatives_by_ad and aid in inspected_creatives_by_ad:
+            va = inspected_creatives_by_ad[aid].get("visual_analysis") or {}
+            if va.get("visual_summary"):
+                own_media_texts.append(str(va["visual_summary"]))
+            for t in va.get("on_screen_text") or []:
+                own_media_texts.append(str(t))
+            for sc in va.get("timestamp_scenes") or []:
+                if isinstance(sc, dict) and sc.get("scene_summary"):
+                    own_media_texts.append(str(sc["scene_summary"]))
+        own_media_norm = _norm_text(" ".join(own_media_texts))
+
+        ref = str(rec.get("reference") or "").strip()
+        if not ref:
+            continue
+        ref_norm = _norm_text(ref)
+        if not ref_norm:
+            continue
+
+        # Check if reference borrowed copy from a sibling campaign ad that is NOT in this ad's own copy or media
+        for other_id, sib_sent_norm in sibling_sentences:
+            if other_id == aid:
+                continue
+            if sib_sent_norm in ref_norm and sib_sent_norm not in own_copy_norm and sib_sent_norm not in own_media_norm:
+                errs.append(
+                    f"Creative recommendation for '{aid}' borrows ad_copy from sibling ad '{other_id}': {ref!r}"
+                )
+                break
+
+        # If element targets copy and source_id is the same ad (or omitted), ensure prose reference exists in own_copy or own_media
+        elem = str(rec.get("element") or "").lower()
+        src_id = rec.get("source_id")
+        is_timestamp = bool(re.search(r"\d{1,2}:\d{2}|\d+(?:\.\d+)?s\b", ref))
+        is_media_path = "media/" in ref
+        if (
+            any(k in elem for k in ("copy", "caption", "headline", "sentence"))
+            and (src_id is None or src_id == aid)
+            and not is_timestamp
+            and not is_media_path
+            and len(ref_norm) >= 12
+        ):
+            if own_copy_norm and ref_norm not in own_copy_norm and (not own_media_norm or ref_norm not in own_media_norm):
+                errs.append(
+                    f"Creative recommendation reference for '{aid}' ({ref!r}) does not appear in '{aid}' own ad_copy or inspected media."
+                )
+
+    return errs
+
+
 def verify_case_plan(
     *,
     request: MarketingRequest,
@@ -95,6 +179,9 @@ def verify_case_plan(
     delivered_ad_ids: Optional[set[str]] = None,
     proposed_test_requested: bool = False,
     creative_edit_requested: bool = False,
+    allow_proposed_comparison: Optional[bool] = None,
+    ads_by_id: Optional[dict[str, dict[str, Any]]] = None,
+    inspected_creatives_by_ad: Optional[dict[str, dict[str, Any]]] = None,
 ) -> VerificationReport:
     """Verify every output schema, constraint, budget, and cutoff requirement."""
     errors: list[str] = []
@@ -259,8 +346,12 @@ def verify_case_plan(
         errors.append(
             "Request asked to propose/sketch/write a testable creative or follow-up experiment, so comparisons_json must include a status='proposed' comparison."
         )
+    if allow_proposed_comparison is False and has_proposed_comp:
+        errors.append(
+            "Unsolicited status='proposed' comparison generated when neither the request nor an existing A/B test called for a test."
+        )
 
-    # 5. creative_recommendations_json citation check
+    # 5. creative_recommendations_json citation & grounding check
     creatives = parsed.get("creative_recommendations_json", [])
     if creative_edit_requested and not creatives:
         errors.append(
@@ -273,6 +364,13 @@ def verify_case_plan(
                 errors.append(f"LEAKAGE DETECTED: creative_recommendation cites post-cutoff source_id '{sid_ref}'")
             if sid_ref not in retrieved_source_ids:
                 errors.append(f"Unsupported creative_recommendation source_id '{sid_ref}'")
+    errors.extend(
+        _check_creative_grounding(
+            creatives=creatives,
+            ads_by_id=ads_by_id,
+            inspected_creatives_by_ad=inspected_creatives_by_ad,
+        )
+    )
 
     # 6. evidence_refs_json citation & cutoff protection check
     refs = parsed.get("evidence_refs_json", [])

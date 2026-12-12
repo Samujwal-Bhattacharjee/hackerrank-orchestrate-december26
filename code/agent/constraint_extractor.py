@@ -117,7 +117,7 @@ class ConstraintExtractor:
         "(2) mutually_exclusive_reservations and is_full_budget_alternative: ONLY set true when request.objective == 'net_value' "
         "AND the request explicitly states that candidate bookings are mutually exclusive full-budget alternatives (e.g. 'use at most one'); "
         "NEVER set true for cost_per_outcome or standard multi-market cap/spending-order allocations; "
-        "(3) A/B test pricing & proposals: set proposed_test_spec.test_requested=true whenever the request asks to propose, sketch, draft, design, or write a testable creative/copy sentence/edit or follow-up experiment, OR specifies a switch rule/condition for a test; "
+        "(3) A/B test pricing & proposals: set proposed_test_spec.test_requested=true ONLY when the request asks to propose, sketch, draft, design, or write a testable creative/copy sentence/edit, experiment, or follow-up test, OR asks what result would justify switching/testing a creative/audience/variant (set test_requested=false for pure budget allocation, secondary threshold checks, or hypothetical sensitivity math like 'calculate the rate if one project failed'); "
         "put per-arm media cost (e.g. '$25 per arm', '$25 for each arm') in arm_media_cost_usd (NOT setup_fee_usd), "
         "put ONLY explicit one-time readout/setup charges in setup_fee_usd (0.0 if none), leave arm_media_cost_usd null if unstated; "
         "extract sample size per arm, available pool per arm, daily cap per arm, test slot start date (YYYY-MM-DD), review days, and result deadline (YYYY-MM-DD, ONLY if explicitly stated for the test result); "

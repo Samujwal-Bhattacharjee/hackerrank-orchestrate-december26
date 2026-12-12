@@ -361,6 +361,135 @@ def test_verifier_catches_contradictory_rationale_missing_test_and_bad_arms() ->
     assert any("bare ad IDs" in e for e in rep_b.errors)
 
 
+def test_verifier_rejects_borrowed_sibling_copy_and_unsolicited_proposed_tests() -> None:
+    from agent.allocation_optimizer import CandidatePlacement
+
+    req = MarketingRequest(
+        case_id="c_ground",
+        campaign_id="campaign_29",
+        question="Reserve the supported spend and calculate the rate if one project fails.",
+        as_of="2026-10-21",
+        decision_deadline="2026-10-24",
+        budget_usd=188.0,
+        objective="cost_per_outcome",
+        success_event="rev",
+        outcome_value_usd=None,
+        incentive_cost_usd=None,
+        secondary_metric="fail_rate",
+        secondary_operator="<=",
+        secondary_limit_pct=16.0,
+    )
+    cand = CandidatePlacement(
+        ad_id="ad_137",
+        scope_id="s1",
+        scope_eligible=True,
+        scope_cap_usd=81.0,
+        ad_cap_usd=None,
+        remaining_capacity=None,
+        effective_cap_usd=81.0,
+        primary_value=4.0,
+        primary_status="confirmed",
+        secondary_value=6.0,
+        secondary_status="confirmed",
+        secondary_meets_limit=True,
+        spend_usd=80.0,
+        qualifying_outcomes=20,
+        score_per_dollar=0.25,
+        is_eligible_for_funding=True,
+    )
+    ads_by_id = {
+        "ad_136": {
+            "ad_id": "ad_136",
+            "ad_source": "campaign",
+            "ad_copy": "Try Cursor on the starter repository. Check that the assigned change passes the exercise tests before submitting your first review.",
+        },
+        "ad_137": {
+            "ad_id": "ad_137",
+            "ad_source": "campaign",
+            "ad_copy": "Run one prompt across multiple models. Pick the best output, then ship. Review demos, not diffs.",
+        },
+    }
+
+    # 1. Borrowed copy from sibling ad_136 attributed to ad_137 + unsolicited proposed test
+    bad_plan = {
+        "case_id": "c_ground",
+        "allocations_json": json.dumps([{"ad_variant_id": "ad_137", "scope": {"scope_id": "s1"}, "allocation_usd": 81}]),
+        "unallocated_budget_usd": 107,
+        "decision_metrics_json": "[]",
+        "creative_recommendations_json": json.dumps([
+            {
+                "ad_variant_id": "ad_137",
+                "element": "ad_copy",
+                "proposed_change": "Run starter tests before submitting.",
+                "reference": "Try Cursor on the starter repository. Check that the assigned change passes the exercise tests before submitting your first review.",
+                "source_id": "ad_137",
+            }
+        ]),
+        "comparisons_json": json.dumps([
+            {
+                "status": "proposed",
+                "comparison_id": None,
+                "arms": ["Current ad_137 copy", "ad_137 with enhanced copy"],
+                "varied": ["copy"],
+                "held_fixed": ["audience"],
+                "decision_rule": "Switch if better.",
+            }
+        ]),
+        "evidence_refs_json": json.dumps([{"source_id": "c_ground", "detail": "request"}]),
+        "rationale": "Allocated $81 to ad_137, leaving $107 unallocated.",
+    }
+    rep = verify_case_plan(
+        request=req,
+        plan=bad_plan,
+        candidates=[cand],
+        retrieved_source_ids={"c_ground", "ad_137"},
+        excluded_source_ids=set(),
+        scopes=[{"scope_id": "s1", "eligible": 1, "max_spend_usd": 81.0}],
+        delivered_ad_ids={"ad_136", "ad_137"},
+        proposed_test_requested=False,
+        creative_edit_requested=False,
+        allow_proposed_comparison=False,
+        ads_by_id=ads_by_id,
+    )
+    assert not rep.passed
+    assert any("borrows ad_copy from sibling ad 'ad_136'" in e for e in rep.errors)
+    assert any("Unsolicited status='proposed' comparison" in e for e in rep.errors)
+
+    # 2. Valid own-copy reference & mandatory proposed test when test_requested=True
+    good_plan = {
+        "case_id": "c_ground",
+        "allocations_json": json.dumps([{"ad_variant_id": "ad_137", "scope": {"scope_id": "s1"}, "allocation_usd": 81}]),
+        "unallocated_budget_usd": 107,
+        "decision_metrics_json": "[]",
+        "creative_recommendations_json": json.dumps([
+            {
+                "ad_variant_id": "ad_137",
+                "element": "ad_copy",
+                "proposed_change": "Lead with starter test instruction.",
+                "reference": "Review demos, not diffs.",
+                "source_id": "ad_137",
+            }
+        ]),
+        "comparisons_json": bad_plan["comparisons_json"],
+        "evidence_refs_json": json.dumps([{"source_id": "c_ground", "detail": "request"}]),
+        "rationale": "Allocated $81 to ad_137, leaving $107 unallocated.",
+    }
+    rep_ok = verify_case_plan(
+        request=req,
+        plan=good_plan,
+        candidates=[cand],
+        retrieved_source_ids={"c_ground", "ad_137"},
+        excluded_source_ids=set(),
+        scopes=[{"scope_id": "s1", "eligible": 1, "max_spend_usd": 81.0}],
+        delivered_ad_ids={"ad_136", "ad_137"},
+        proposed_test_requested=True,
+        creative_edit_requested=True,
+        allow_proposed_comparison=True,
+        ads_by_id=ads_by_id,
+    )
+    assert rep_ok.passed, rep_ok.errors
+
+
 class _MockLLMClient(LLMClient):
     """Test double simulating structured outputs, tool calling, and media inspection without live API."""
 
