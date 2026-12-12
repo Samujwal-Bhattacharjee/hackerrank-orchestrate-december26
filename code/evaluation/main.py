@@ -14,8 +14,14 @@ CODE_DIR = Path(__file__).resolve().parents[1]
 if str(CODE_DIR) not in sys.path:
     sys.path.insert(0, str(CODE_DIR))
 
-from agent.allocation_optimizer import evaluate_candidates  # noqa: E402
-from agent.constraint_extractor import ExtractedConstraints  # noqa: E402
+from agent.allocation_optimizer import evaluate_candidates, optimize_allocations  # noqa: E402
+from agent.constraint_extractor import (  # noqa: E402
+    ExtractedConstraints,
+    parse_indivisible_reservations,
+    parse_worst_case_pending_authorization,
+    reconcile_extracted_constraints,
+)
+from agent.planner import build_pooled_ab_comparisons  # noqa: E402
 from agent.verifier import verify_case_plan  # noqa: E402
 from config import DEFAULT_OUTPUT_PATH, EVALUATION_DIR, OUTPUT_COLUMNS  # noqa: E402
 from data.cutoff_engine import (  # noqa: E402
@@ -122,6 +128,29 @@ def evaluate_single_case(
     else:
         constraints = ExtractedConstraints()
 
+    campaign_ads = repo.get_ads_for_campaign(request.campaign_id)
+    ads_by_id = {a["ad_id"]: a for a in campaign_ads}
+    scope_map = {s["scope_id"]: s for s in scopes}
+
+    # Independently parse indivisible booking rules and pending worst-case authorization from DB & request
+    constraints = reconcile_extracted_constraints(
+        constraints,
+        request=request,
+        resolved_limits=resolved_limits,
+        deliveries=deliveries,
+        secondary_snaps=sec_snaps,
+        ads_by_id=ads_by_id,
+        scopes_by_id=scope_map,
+    )
+    indep_booking = parse_indivisible_reservations(request, resolved_limits)
+    indep_pw = parse_worst_case_pending_authorization(
+        request=request,
+        deliveries=deliveries,
+        secondary_snaps=sec_snaps,
+        ads_by_id=ads_by_id,
+        scopes_by_id=scope_map,
+    )
+
     override_by_pair = {(o.ad_id, o.scope_id): o for o in constraints.variant_economics}
     recomputed_metrics = []
     for (aid, sid), d_list in sorted(grouped.items()):
@@ -142,9 +171,9 @@ def evaluate_single_case(
     candidates = evaluate_candidates(
         request, scopes, recomputed_metrics, resolved_limits, constraints
     )
+    deliv_by_id = {d["delivery_id"]: d for d in deliveries}
+    pooled_ab = build_pooled_ab_comparisons(ab_rows, deliv_by_id, out_snaps, sec_snaps, request)
 
-    campaign_ads = repo.get_ads_for_campaign(request.campaign_id)
-    ads_by_id = {a["ad_id"]: a for a in campaign_ads}
     allow_proposed: Optional[bool] = None
     if trace_entry is not None and trace_entry.get("constraints"):
         allow_proposed = bool(
@@ -164,7 +193,10 @@ def evaluate_single_case(
         proposed_test_requested=constraints.proposed_test_spec.test_requested,
         creative_edit_requested=constraints.creative_edit_or_brief_requested,
         allow_proposed_comparison=allow_proposed,
+        mutually_exclusive_reservations=constraints.mutually_exclusive_reservations,
         ads_by_id=ads_by_id,
+        pooled_ab=pooled_ab,
+        ad_scope_metrics=recomputed_metrics,
     )
 
     evidence_errors: list[str] = []
@@ -174,10 +206,80 @@ def evaluate_single_case(
     for err in ver_report.errors:
         if "LEAKAGE" in err or "citation" in err or "evidence_refs" in err:
             evidence_errors.append(err)
-        elif "decision_metrics" in err or "Comparison" in err or "rationale" in err:
+        elif "decision_metrics" in err or "Comparison" in err or "rationale" in err or "Rationale" in err or "mislabels" in err or "best-case" in err:
             reasoning_errors.append(err)
         else:
             decision_errors.append(err)
+
+    # Independent evaluator checks on indivisible booking optimality & pending worst-case authorization
+    try:
+        actual_allocs = json.loads(row["allocations_json"])
+    except Exception:
+        actual_allocs = []
+
+    cand_by_pair = {(c.ad_id, c.scope_id): c for c in candidates}
+    if indep_booking["blocks"] or indep_booking["mutually_exclusive"]:
+        for al in actual_allocs:
+            aid_a = al.get("ad_variant_id")
+            sid_a = (al.get("scope") or {}).get("scope_id")
+            amt_a = float(al.get("allocation_usd") or 0.0)
+            req_price = indep_booking["blocks"].get((aid_a, sid_a))
+            if req_price is not None and abs(amt_a - req_price) > 1e-4:
+                err_msg = (
+                    f"Independent check: partial allocation {amt_a} violates signed indivisible block quote {req_price} for ({aid_a}, {sid_a})"
+                )
+                if err_msg not in decision_errors:
+                    decision_errors.append(err_msg)
+        if indep_booking["mutually_exclusive"] and len(actual_allocs) == 1:
+            indep_opt = optimize_allocations(
+                request,
+                candidates,
+                mutually_exclusive_reservations=True,
+            )
+            opt_cands = indep_opt.get("selected_candidates") or []
+            if opt_cands:
+                opt_cand = opt_cands[0]
+                chosen_pair = (
+                    actual_allocs[0].get("ad_variant_id"),
+                    (actual_allocs[0].get("scope") or {}).get("scope_id"),
+                )
+                chosen_cand = cand_by_pair.get(chosen_pair)
+                if chosen_cand and (chosen_cand.ad_id, chosen_cand.scope_id) != (opt_cand.ad_id, opt_cand.scope_id):
+                    opt_val = (opt_cand.projection or {}).get("objective_value")
+                    cho_val = (chosen_cand.projection or {}).get("objective_value")
+                    if opt_val is not None and cho_val is not None:
+                        strictly_better = (
+                            float(opt_val) < float(cho_val) - 1e-4
+                            if request.objective == "cost_per_outcome"
+                            else float(opt_val) > float(cho_val) + 1e-4
+                        )
+                        if strictly_better:
+                            decision_errors.append(
+                                f"Independent check: chosen block {chosen_pair} (objective={cho_val}) is strictly suboptimal vs feasible indivisible block ({opt_cand.ad_id}, {opt_cand.scope_id}) (objective={opt_val})"
+                            )
+
+    # Check if an unauthorized pending secondary candidate was funded, or an authorized passing candidate was ignored
+    for al in actual_allocs:
+        aid_a = al.get("ad_variant_id")
+        sid_a = (al.get("scope") or {}).get("scope_id")
+        rm = recomp_map.get((aid_a, sid_a))
+        if rm and rm["secondary"].status == "pending":
+            if indep_pw is None or (indep_pw.ad_id, indep_pw.scope_id) != (aid_a, sid_a):
+                decision_errors.append(
+                    f"Independent check: unauthorized funding of pending secondary metric candidate ({aid_a}, {sid_a})"
+                )
+    if indep_pw is not None:
+        pw_cand = cand_by_pair.get((indep_pw.ad_id, indep_pw.scope_id))
+        if pw_cand and pw_cand.is_eligible_for_funding:
+            funded_pairs = {(al.get("ad_variant_id"), (al.get("scope") or {}).get("scope_id")) for al in actual_allocs}
+            if (pw_cand.ad_id, pw_cand.scope_id) not in funded_pairs:
+                for fp in funded_pairs:
+                    fc = cand_by_pair.get(fp)
+                    if fc and pw_cand.score_per_dollar > fc.score_per_dollar + 1e-6:
+                        decision_errors.append(
+                            f"Independent check: authorized worst-case pending candidate ({pw_cand.ad_id}, {pw_cand.scope_id}) outperforms funded {fp} and was wrongly skipped."
+                        )
+                        break
 
     # Check tool trace presence when traces are supplied
     if trace_entry is not None:

@@ -17,6 +17,9 @@ code/evaluation/traces_*.jsonl
 code/evaluation/usage_*.json
 code/evaluation/*_output.generated.csv
 code/evaluation/*.checkpoint.*
+code/evaluation/pilot_v*/traces_*.jsonl
+code/evaluation/pilot_v*/usage_*.json
+code/evaluation/pilot_v*/**/*.checkpoint.*
 code/multimodal/creative_cache.json
 !code/evaluation/evaluation.md
 !code/evaluation/usage_report.md

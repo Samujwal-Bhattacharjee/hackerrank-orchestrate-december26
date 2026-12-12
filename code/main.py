@@ -85,6 +85,7 @@ def run_pipeline(
             u_data = json.loads(checkpoint_usage.read_text(encoding="utf-8"))
             for c in u_data.get("calls", []):
                 tracker.calls.append(ModelCallRecord(**c))
+            tracker.retry_events.extend(u_data.get("retries", []))
     elif not resume and checkpoint_traces.exists():
         checkpoint_traces.unlink()
 
@@ -101,7 +102,7 @@ def run_pipeline(
         with checkpoint_traces.open("a", encoding="utf-8", newline="\n") as cf:
             cf.write(json.dumps(res_obj, ensure_ascii=False) + "\n")
         checkpoint_usage.write_text(
-            json.dumps({"calls": tracker.to_json()}, ensure_ascii=False),
+            json.dumps({"calls": tracker.to_json(), "retries": tracker.retry_events}, ensure_ascii=False),
             encoding="utf-8",
         )
 
@@ -143,6 +144,7 @@ def run_pipeline(
         "split": split,
         "summary": usage_summary,
         "calls": tracker.to_json(),
+        "retries": tracker.retry_events,
     }
     usage_json_path.write_text(
         json.dumps(usage_payload, indent=2, ensure_ascii=False), encoding="utf-8"

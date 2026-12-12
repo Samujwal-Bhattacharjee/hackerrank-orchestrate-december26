@@ -32,8 +32,14 @@ def _check_rationale_consistency(
     budget_usd: float,
     cand_map: dict[tuple[str, str], CandidatePlacement],
     allocs: list[dict[str, Any]],
+    pooled_ab: Optional[list[dict[str, Any]]] = None,
+    comps: Optional[list[dict[str, Any]]] = None,
+    refs: Optional[list[dict[str, Any]]] = None,
+    ad_scope_metrics: Optional[list[dict[str, Any]]] = None,
+    request: Optional[MarketingRequest] = None,
+    scope_map: Optional[dict[str, dict[str, Any]]] = None,
 ) -> list[str]:
-    """Catch rationale statements that directly contradict verified allocations or secondary thresholds."""
+    """Catch rationale statements that directly contradict verified allocations, A/B classification, benchmarks, or thresholds."""
     errs: list[str] = []
     lower = rationale.lower()
 
@@ -43,6 +49,8 @@ def _check_rationale_consistency(
             r"\bno eligible ads? meet\b",
             r"\bno ads? meet the secondary\b",
             r"\bnone meet the secondary\b",
+            r"\bno additional(?: eligible)? (?:spend|capacity|budget)(?: that)? (?:can be allocated|to allocate)\b",
+            r"\bis currently funded at\b",
             r"\bentire campaign budget\b.{0,30}\bunallocated\b",
             r"\btotal campaign budget\b.{0,30}\bunallocated\b",
             r"\bfull budget\b.{0,30}\bunallocated\b",
@@ -80,6 +88,69 @@ def _check_rationale_consistency(
     elif budget_usd > 0:
         if re.search(r"\ballocated\s+\$?[1-9]\d*(?:\.\d+)?\s+to\s+ad_\d+\b", lower):
             errs.append("Rationale claims a rollout allocation was funded when allocations_json is empty")
+
+    # Distinguish pending/incomplete A/B comparison from confounded design
+    if pooled_ab:
+        has_confounded_ab = any(c.get("is_confounded_design") for c in pooled_ab)
+        has_clean_pending_ab = any(
+            c.get("is_pending_settlement") and not c.get("is_confounded_design")
+            for c in pooled_ab
+        )
+        if has_clean_pending_ab and not has_confounded_ab:
+            if re.search(r"\bconfound(?:ed|ing)\b", lower) and not re.search(
+                r"\bnot\s+confound(?:ed|ing)\b", lower
+            ):
+                errs.append(
+                    "Rationale mislabels an unconfounded pending A/B comparison as 'confounded'."
+                )
+            for comp in comps or []:
+                finding = str(comp.get("finding") or "").lower()
+                if comp.get("status") == "analyzed" and re.search(r"\bconfound(?:ed|ing)\b", finding) and not re.search(r"\bnot\s+confound(?:ed|ing)\b", finding):
+                    errs.append(
+                        f"Analyzed comparison '{comp.get('comparison_id')}' mislabels a clean pending test as 'confounded'."
+                    )
+
+    # Ensure funded pending worst-case exceptions explicitly document best/worst case & threshold
+    refs_text = " ".join(str(r.get("detail") or "") for r in (refs or [])).lower()
+    combined_expl = f"{lower} {refs_text}"
+    for a in allocs:
+        ad_id = a.get("ad_variant_id")
+        sid = (a.get("scope") or {}).get("scope_id")
+        cand = cand_map.get((ad_id, sid)) if ad_id and sid else None
+        if cand and cand.pending_worst_case:
+            pw = cand.pending_worst_case
+            if "worst" not in combined_expl or "best" not in combined_expl:
+                errs.append(
+                    f"Funded pending worst-case exception for ({ad_id}, {sid}) must document both best-case and worst-case rates in rationale/evidence_refs."
+                )
+            limit_str = f"{pw['limit_pct']:g}%"
+            if str(pw["operator"]) not in combined_expl and limit_str not in combined_expl and f"{pw['limit_pct']:.0f}%" not in combined_expl:
+                errs.append(
+                    f"Funded pending worst-case exception for ({ad_id}, {sid}) must document threshold {pw['operator']} {limit_str}."
+                )
+
+    # Ensure named partial-export / ineligible benchmark deliveries are explained explicitly
+    if request and ad_scope_metrics:
+        q_low = (request.question or "").lower()
+        ref_dids = re.findall(r"\bdelivery_\d+\b", q_low)
+        if ref_dids and any(k in q_low for k in ("benchmark", "reference", "extract")):
+            for rdid in ref_dids:
+                for m in ad_scope_metrics:
+                    if rdid in (m.get("delivery_ids") or []):
+                        mdefs = " ".join(str(x) for x in (m.get("measurement_definitions") or [])).lower()
+                        if ("partial" in mdefs or "incomplete" in mdefs) and not any(
+                            k in lower for k in ("partial", "incomplete")
+                        ):
+                            errs.append(
+                                f"Rationale omits partial/incomplete limitation for benchmark delivery '{rdid}'."
+                            )
+                        sc = (scope_map or {}).get(m["scope_id"]) or {}
+                        if sc.get("eligible") == 0 and not any(
+                            k in lower for k in ("ineligible", "not eligible", m["scope_id"].lower())
+                        ):
+                            errs.append(
+                                f"Rationale omits ineligible scope status for benchmark delivery '{rdid}' ({m['scope_id']})."
+                            )
 
     return errs
 
@@ -148,9 +219,10 @@ def _check_creative_grounding(
                 )
                 break
 
-        # If element targets copy and source_id is the same ad (or omitted), ensure prose reference exists in own_copy or own_media
+        # If element targets copy or CTA and source_id is the same ad (or omitted), verify reference in own copy/CTA/media
         elem = str(rec.get("element") or "").lower()
         src_id = rec.get("source_id")
+        own_cta_norm = _norm_text(str(ad_obj.get("cta") or ""))
         is_timestamp = bool(re.search(r"\d{1,2}:\d{2}|\d+(?:\.\d+)?s\b", ref))
         is_media_path = "media/" in ref
         if (
@@ -163,6 +235,12 @@ def _check_creative_grounding(
             if own_copy_norm and ref_norm not in own_copy_norm and (not own_media_norm or ref_norm not in own_media_norm):
                 errs.append(
                     f"Creative recommendation reference for '{aid}' ({ref!r}) does not appear in '{aid}' own ad_copy or inspected media."
+                )
+        if elem == "cta" and (src_id is None or src_id == aid) and not is_timestamp and not is_media_path:
+            allowed_cta_text = " ".join(x for x in (own_cta_norm, own_copy_norm, own_media_norm) if x)
+            if ref_norm not in allowed_cta_text:
+                errs.append(
+                    f"Creative recommendation CTA reference for '{aid}' ({ref!r}) does not appear in '{aid}' own CTA ({ad_obj.get('cta')!r}), ad_copy, or inspected media."
                 )
 
     return errs
@@ -180,8 +258,11 @@ def verify_case_plan(
     proposed_test_requested: bool = False,
     creative_edit_requested: bool = False,
     allow_proposed_comparison: Optional[bool] = None,
+    mutually_exclusive_reservations: bool = False,
     ads_by_id: Optional[dict[str, dict[str, Any]]] = None,
     inspected_creatives_by_ad: Optional[dict[str, dict[str, Any]]] = None,
+    pooled_ab: Optional[list[dict[str, Any]]] = None,
+    ad_scope_metrics: Optional[list[dict[str, Any]]] = None,
 ) -> VerificationReport:
     """Verify every output schema, constraint, budget, and cutoff requirement."""
     errors: list[str] = []
@@ -254,6 +335,16 @@ def verify_case_plan(
                 errors.append(
                     f"Allocation {amt_f} exceeds effective cap {cand.effective_cap_usd} for ({ad_id}, {scope_id})"
                 )
+            if cand.is_indivisible_block and cand.reservation_price_usd is not None:
+                if abs(amt_f - float(cand.reservation_price_usd)) > 1e-4:
+                    errors.append(
+                        f"Partial allocation {amt_f} not allowed for indivisible block ({ad_id}, {scope_id}) quoted at {cand.reservation_price_usd}"
+                    )
+
+    if mutually_exclusive_reservations and len(allocs) > 1:
+        errors.append(
+            f"Multiple allocations ({len(allocs)}) violate at-most-one mutually exclusive reservation constraint."
+        )
 
     for sid, stot in scope_totals.items():
         sc = scope_map.get(sid)
@@ -400,6 +491,12 @@ def verify_case_plan(
                 budget_usd=float(request.budget_usd),
                 cand_map=cand_map,
                 allocs=allocs,
+                pooled_ab=pooled_ab,
+                comps=comps,
+                refs=refs,
+                ad_scope_metrics=ad_scope_metrics,
+                request=request,
+                scope_map=scope_map,
             )
         )
 

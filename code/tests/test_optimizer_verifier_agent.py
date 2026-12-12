@@ -15,17 +15,22 @@ if str(CODE_DIR) not in sys.path:
 
 from agent.allocation_optimizer import evaluate_candidates, optimize_allocations  # noqa: E402
 from agent.constraint_extractor import (  # noqa: E402
+    CropRestriction,
     ExtractedConstraints,
+    PendingWorstCaseOverride,
     ProposedTestSpec,
     VariantEconomicsOverride,
     compute_test_feasibility,
+    parse_indivisible_reservations,
+    parse_worst_case_pending_authorization,
+    reconcile_extracted_constraints,
 )
 from agent.planner import AgentSynthesisOutput, CampaignAgentPlanner, ComparisonItem, EvidenceRefItem  # noqa: E402
 from agent.reasoning import LLMClient, UsageTracker  # noqa: E402
 from agent.verifier import verify_case_plan  # noqa: E402
 from config import DATASET_DIR, ModelConfig  # noqa: E402
 from data.cutoff_engine import resolve_ad_limits_at_cutoff, resolve_latest_outcome_snapshots, resolve_latest_secondary_snapshots  # noqa: E402
-from data.metrics import compute_ad_scope_metrics  # noqa: E402
+from data.metrics import compute_ad_scope_metrics, evaluate_pending_worst_case  # noqa: E402
 from data.repository import DatasetRepository, MarketingRequest  # noqa: E402
 from main import main as cli_main  # noqa: E402
 from multimodal.media_cache import MediaCache  # noqa: E402
@@ -34,6 +39,7 @@ from multimodal.media_inspector import (  # noqa: E402
     encode_image_bytes,
     extract_technical_metadata,
     extract_video_keyframes,
+    normalize_crop_top_pct,
 )
 
 
@@ -645,3 +651,401 @@ def test_cli_fails_loudly_without_api_credentials(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(cfg, "load_env_if_present", lambda: None)
     exit_code = cli_main(["--split", "sample", "--limit", "1"])
     assert exit_code == 2
+
+
+def test_crop_percentage_normalization_and_validation(tmp_path: Path) -> None:
+    assert normalize_crop_top_pct(0.76) == 76.0
+    assert normalize_crop_top_pct(0.5) == 50.0
+    assert normalize_crop_top_pct(1.0) == 100.0
+    assert normalize_crop_top_pct(76.0) == 76.0
+    assert normalize_crop_top_pct(None) is None
+    for bad in (0.0, -0.1, 100.1, 150.0, float("nan"), float("inf")):
+        with pytest.raises(ValueError):
+            normalize_crop_top_pct(bad)
+
+    cr = CropRestriction(ad_id="ad_71", scope_id="scope_191", crop_top_pct=0.76, note="Top 76% crop")
+    assert cr.crop_top_pct == 76.0
+
+    img_path = DATASET_DIR / "media/amul/nashik-scooping-parlour-1931441694681199.jpg"
+    cropped_bytes, mime = encode_image_bytes(img_path, crop_top_pct=0.76)
+    assert mime == "image/jpeg"
+    from PIL import Image
+    import io
+
+    with Image.open(io.BytesIO(cropped_bytes)) as im:
+        assert im.size == (480, 456)  # 76% of 600px, NOT 0.76% (~5px)
+
+    seen_pcts: list[Any] = []
+
+    class _RecordingVisionLLM(_MockLLMClient):
+        def inspect_visual_media(self, **kwargs: Any) -> dict[str, Any]:
+            seen_pcts.append(kwargs.get("crop_top_pct"))
+            return super().inspect_visual_media(**kwargs)
+
+    cache = MediaCache(cache_path=tmp_path / "crop_cache.json")
+    insp = MediaInspector(llm_client=_RecordingVisionLLM(), cache=cache)
+    res = insp.inspect_ad_media(
+        {"ad_id": "ad_71", "ad_copy": "Nashik copy", "cta": "Learn More", "media_paths": ["media/amul/nashik-scooping-parlour-1931441694681199.jpg"]},
+        crop_top_pct=0.76,
+    )
+    assert res["cached"] is False
+    assert seen_pcts == [76.0]
+    assert any("::crop=76.00::" in k for k in cache._data)
+
+
+def test_indivisible_reservations_all_objectives_and_at_most_one() -> None:
+    scopes = [{"scope_id": "s1", "eligible": 1, "max_spend_usd": 160.0}]
+    delivs = [
+        {"delivery_id": "d1", "scope_id": "s1", "delivery_date": "2026-03-08", "impressions": 1000, "clicks": 50, "interactions": 60, "video_starts": None, "spend_usd": 1453.08, "ad_id": "ad_a"},
+        {"delivery_id": "d2", "scope_id": "s1", "delivery_date": "2026-03-08", "impressions": 1000, "clicks": 60, "interactions": 70, "video_starts": None, "spend_usd": 1453.08, "ad_id": "ad_b"},
+    ]
+    raw_limits = [
+        {"limit_id": "l1", "scope_id": "s1", "ad_id": "ad_a", "max_spend_usd": 150.0, "remaining_capacity": None, "effective_on": "2026-03-25", "reported_on": "2026-03-25", "reason": "Signed indivisible booking for the next flight: $150 total. No partial placement."},
+        {"limit_id": "l2", "scope_id": "s1", "ad_id": "ad_b", "max_spend_usd": 71.0, "remaining_capacity": None, "effective_on": "2026-03-25", "reported_on": "2026-03-25", "reason": "Signed indivisible booking for the next flight: $71 total. No partial placement."},
+    ]
+    res_lim, _ = resolve_ad_limits_at_cutoff(raw_limits, "2026-03-26", "2026-03-29")
+    out_snaps = {
+        ("d1", "ev"): {"report_id": "o1", "delivery_id": "d1", "event": "ev", "stage": "outcome", "count": 108, "reported_on": "2026-03-18", "snapshot_status": "confirmed"},
+        ("d2", "ev"): {"report_id": "o2", "delivery_id": "d2", "event": "ev", "stage": "outcome", "count": 156, "reported_on": "2026-03-18", "snapshot_status": "confirmed"},
+    }
+    sec_snaps = {
+        ("d1", "sec"): {"report_id": "s1", "delivery_id": "d1", "metric": "sec", "numerator": 5, "denominator": 100, "reported_on": "2026-03-18", "snapshot_status": "confirmed"},
+        ("d2", "sec"): {"report_id": "s2", "delivery_id": "d2", "metric": "sec", "numerator": 5, "denominator": 100, "reported_on": "2026-03-18", "snapshot_status": "confirmed"},
+    }
+
+    # 1) max_confirmed_outcomes (at most one + floor):
+    # ad_a @ $150 -> floor(150/1453.08 * 108) = 11 > ad_b @ $71 -> floor(71/1453.08 * 156) = 7
+    req_mco = MarketingRequest(
+        case_id="c_mco", campaign_id="c",
+        question="Book at most one complete block at its signed amount. No partial blocks. Round the projected count down to a whole outcome.",
+        as_of="2026-03-26", decision_deadline="2026-03-29", budget_usd=160.0,
+        objective="max_confirmed_outcomes", success_event="ev", outcome_value_usd=None, incentive_cost_usd=None,
+        secondary_metric="sec", secondary_operator="<=", secondary_limit_pct=10.0,
+    )
+    cons_mco = reconcile_extracted_constraints(ExtractedConstraints(), request=req_mco, resolved_limits=res_lim)
+    assert cons_mco.mutually_exclusive_reservations is True
+    metrics_mco = [compute_ad_scope_metrics(req_mco, aid, "s1", [d], out_snaps, sec_snaps) for aid, d in [("ad_a", delivs[0]), ("ad_b", delivs[1])]]
+    cands_mco = evaluate_candidates(req_mco, scopes, metrics_mco, res_lim, cons_mco)
+    opt_mco = optimize_allocations(req_mco, cands_mco, mutually_exclusive_reservations=cons_mco.mutually_exclusive_reservations)
+    assert opt_mco["allocations"] == [{"ad_variant_id": "ad_a", "scope": {"scope_id": "s1"}, "allocation_usd": 150}]
+    assert opt_mco["unallocated_budget_usd"] == 10
+
+    # 2) net_value (at most one + incentives + floor):
+    req_nv = MarketingRequest(
+        case_id="c_nv", campaign_id="c",
+        question="Use at most one block. Round down to a whole outcome.",
+        as_of="2026-03-26", decision_deadline="2026-03-29", budget_usd=160.0,
+        objective="net_value", success_event="ev", outcome_value_usd=25.0, incentive_cost_usd=1.0,
+        secondary_metric="sec", secondary_operator="<=", secondary_limit_pct=10.0,
+    )
+    # ad_a net = 11 * 24 - 150 = 114; ad_b net = 7 * 24 - 71 = 97 -> ad_a ($150) wins
+    cons_nv = reconcile_extracted_constraints(ExtractedConstraints(), request=req_nv, resolved_limits=res_lim)
+    metrics_nv = [compute_ad_scope_metrics(req_nv, aid, "s1", [d], out_snaps, sec_snaps) for aid, d in [("ad_a", delivs[0]), ("ad_b", delivs[1])]]
+    cands_nv = evaluate_candidates(req_nv, scopes, metrics_nv, res_lim, cons_nv)
+    opt_nv = optimize_allocations(req_nv, cands_nv, mutually_exclusive_reservations=True)
+    assert opt_nv["allocations"] == [{"ad_variant_id": "ad_a", "scope": {"scope_id": "s1"}, "allocation_usd": 150}]
+
+    # 3) cost_per_outcome (at most one complete block): ad_b @ $71 / 7.6224 ~= $9.31 < ad_a @ $150 / 11.1487 ~= $13.45 -> picks ad_b ($71), never partial
+    req_cpo = MarketingRequest(
+        case_id="c_cpo", campaign_id="c",
+        question="Book at most one complete block at its signed amount. No partial blocks.",
+        as_of="2026-03-26", decision_deadline="2026-03-29", budget_usd=160.0,
+        objective="cost_per_outcome", success_event="ev", outcome_value_usd=None, incentive_cost_usd=None,
+        secondary_metric="sec", secondary_operator="<=", secondary_limit_pct=10.0,
+    )
+    cons_cpo = reconcile_extracted_constraints(ExtractedConstraints(), request=req_cpo, resolved_limits=res_lim)
+    metrics_cpo = [compute_ad_scope_metrics(req_cpo, aid, "s1", [d], out_snaps, sec_snaps) for aid, d in [("ad_a", delivs[0]), ("ad_b", delivs[1])]]
+    cands_cpo = evaluate_candidates(req_cpo, scopes, metrics_cpo, res_lim, cons_cpo)
+    opt_cpo = optimize_allocations(req_cpo, cands_cpo, mutually_exclusive_reservations=True)
+    assert opt_cpo["allocations"] == [{"ad_variant_id": "ad_b", "scope": {"scope_id": "s1"}, "allocation_usd": 71}]
+    assert opt_cpo["unallocated_budget_usd"] == 89
+
+    # 4) Verifier rejects partial split or >1 allocation on indivisible blocks
+    bad_partial_row = {
+        "case_id": "c_mco",
+        "allocations_json": json.dumps([
+            {"ad_variant_id": "ad_b", "scope": {"scope_id": "s1"}, "allocation_usd": 71},
+            {"ad_variant_id": "ad_a", "scope": {"scope_id": "s1"}, "allocation_usd": 89},
+        ]),
+        "unallocated_budget_usd": "0",
+        "decision_metrics_json": json.dumps([]),
+        "creative_recommendations_json": json.dumps([]),
+        "comparisons_json": json.dumps([]),
+        "evidence_refs_json": json.dumps([{"source_id": "c_mco", "detail": "test"}]),
+        "rationale": "Split allocation across ad_b and partial ad_a.",
+    }
+    vr = verify_case_plan(
+        request=req_mco,
+        plan=bad_partial_row,
+        candidates=cands_mco,
+        retrieved_source_ids={"c_mco"},
+        excluded_source_ids=set(),
+        scopes=scopes,
+        mutually_exclusive_reservations=True,
+    )
+    assert not vr.passed
+    assert any("Partial allocation" in e for e in vr.errors)
+    assert any("at-most-one" in e for e in vr.errors)
+
+
+def test_pending_worst_case_bounds_le_ge_and_unauthorized_rejection() -> None:
+    # Exact math helper verification for <=, >=, inconsistency, and unauthorized cases
+    le_pass = evaluate_pending_worst_case(
+        operator="<=", limit_pct=2.0, cohort_denominator=100, adjudicated_count=98,
+        adjudicated_positive_count=0, unresolved_count=2, db_denominator=100, authorized_by_request=True,
+    )
+    assert le_pass["consistent"] is True
+    assert le_pass["best_case_pct"] == 0.0
+    assert le_pass["worst_case_pct"] == 2.0
+    assert le_pass["meets_worst_case"] is True
+    assert le_pass["max_additional_failures_tolerated"] == 2
+
+    le_fail = evaluate_pending_worst_case(
+        operator="<=", limit_pct=2.0, cohort_denominator=100, adjudicated_count=97,
+        adjudicated_positive_count=0, unresolved_count=3, db_denominator=100, authorized_by_request=True,
+    )
+    assert le_fail["worst_case_pct"] == 3.0
+    assert le_fail["meets_worst_case"] is False
+
+    ge_pass = evaluate_pending_worst_case(
+        operator=">=", limit_pct=80.0, cohort_denominator=100, adjudicated_count=95,
+        adjudicated_positive_count=81, unresolved_count=5, db_denominator=100, authorized_by_request=True,
+    )
+    assert ge_pass["worst_case_pct"] == 81.0
+    assert ge_pass["best_case_pct"] == 86.0
+    assert ge_pass["meets_worst_case"] is True
+
+    ge_fail = evaluate_pending_worst_case(
+        operator=">=", limit_pct=80.0, cohort_denominator=100, adjudicated_count=95,
+        adjudicated_positive_count=78, unresolved_count=5, db_denominator=100, authorized_by_request=True,
+    )
+    assert ge_fail["worst_case_pct"] == 78.0
+    assert ge_fail["meets_worst_case"] is False
+
+    inconsistent = evaluate_pending_worst_case(
+        operator="<=", limit_pct=2.0, cohort_denominator=100, adjudicated_count=98,
+        adjudicated_positive_count=0, unresolved_count=1, db_denominator=100, authorized_by_request=True,
+    )
+    assert inconsistent["consistent"] is False
+    assert inconsistent["meets_worst_case"] is False
+
+    unauthorized = evaluate_pending_worst_case(
+        operator="<=", limit_pct=2.0, cohort_denominator=100, adjudicated_count=98,
+        adjudicated_positive_count=0, unresolved_count=2, db_denominator=100, authorized_by_request=False,
+    )
+    assert unauthorized["meets_worst_case"] is False
+
+    # End-to-end optimizer behavior: authorized Spanish pending (ad_es) vs settled English (ad_en)
+    scopes = [{"scope_id": "s1", "eligible": 1, "max_spend_usd": 140.0, "language": "es-US", "region": "US Eastern", "audience": "Spanish"}]
+    delivs = [
+        {"delivery_id": "d_en", "scope_id": "s1", "delivery_date": "2026-10-13", "impressions": 6000, "clicks": 260, "interactions": 300, "video_starts": None, "spend_usd": 112.7, "ad_id": "ad_en"},
+        {"delivery_id": "d_es", "scope_id": "s1", "delivery_date": "2026-10-13", "impressions": 6000, "clicks": 320, "interactions": 350, "video_starts": None, "spend_usd": 112.7, "ad_id": "ad_es"},
+    ]
+    out_snaps = {
+        ("d_en", "co"): {"report_id": "o1", "delivery_id": "d_en", "event": "co", "stage": "outcome", "count": 14, "reported_on": "2026-10-16", "snapshot_status": "confirmed"},
+        ("d_es", "co"): {"report_id": "o2", "delivery_id": "d_es", "event": "co", "stage": "outcome", "count": 28, "reported_on": "2026-10-16", "snapshot_status": "confirmed"},
+    }
+    sec_snaps = {
+        ("d_en", "mis"): {"report_id": "sr1", "delivery_id": "d_en", "metric": "mis", "numerator": 1, "denominator": 101, "reported_on": "2026-10-23", "snapshot_status": "confirmed"},
+        ("d_es", "mis"): {"report_id": "sr2", "delivery_id": "d_es", "metric": "mis", "numerator": None, "denominator": 100, "reported_on": "2026-10-23", "settles_on": "2026-10-26", "snapshot_status": "pending"},
+    }
+    req_auth = MarketingRequest(
+        case_id="c_wc", campaign_id="c",
+        question=(
+            "It covers a fixed 100-checkout cohort: 98 have been adjudicated and two are unresolved. "
+            "The audit handoff records 0 misroutes among the 98 adjudicated checkouts. "
+            "Require the Spanish variant's worst-case rate to be at or below the 2% limit before spending today."
+        ),
+        as_of="2026-10-24", decision_deadline="2026-10-27", budget_usd=140.0,
+        objective="cost_per_outcome", success_event="co", outcome_value_usd=None, incentive_cost_usd=None,
+        secondary_metric="mis", secondary_operator="<=", secondary_limit_pct=2.0,
+    )
+    cons_auth = reconcile_extracted_constraints(
+        ExtractedConstraints(),
+        request=req_auth,
+        resolved_limits={},
+        deliveries=delivs,
+        secondary_snaps=sec_snaps,
+        ads_by_id={"ad_en": {"ad_copy": "English"}, "ad_es": {"ad_copy": "Spanish"}},
+        scopes_by_id={"s1": scopes[0]},
+    )
+    metrics_wc = [compute_ad_scope_metrics(req_auth, aid, "s1", [d], out_snaps, sec_snaps) for aid, d in [("ad_en", delivs[0]), ("ad_es", delivs[1])]]
+    cands_wc = evaluate_candidates(req_auth, scopes, metrics_wc, {}, cons_auth)
+    opt_wc = optimize_allocations(req_auth, cands_wc)
+    assert opt_wc["allocations"] == [{"ad_variant_id": "ad_es", "scope": {"scope_id": "s1"}, "allocation_usd": 140}]
+
+    # Normal pending report WITHOUT explicit authorization must still stay blocked even if LLM hallucinated an override
+    req_no_auth = MarketingRequest(
+        case_id="c_norm", campaign_id="c",
+        question="Fund the lowest cost per checkout ad within the 2% ceiling.",
+        as_of="2026-10-24", decision_deadline="2026-10-27", budget_usd=140.0,
+        objective="cost_per_outcome", success_event="co", outcome_value_usd=None, incentive_cost_usd=None,
+        secondary_metric="mis", secondary_operator="<=", secondary_limit_pct=2.0,
+    )
+    hallucinated = ExtractedConstraints(
+        pending_worst_case_overrides=[
+            PendingWorstCaseOverride(
+                ad_id="ad_es", scope_id="s1", authorized_by_request=True,
+                cohort_denominator=100, adjudicated_count=98, adjudicated_positive_count=0, unresolved_count=2,
+            )
+        ]
+    )
+    cons_clean = reconcile_extracted_constraints(
+        hallucinated,
+        request=req_no_auth,
+        resolved_limits={},
+        deliveries=delivs,
+        secondary_snaps=sec_snaps,
+        ads_by_id={"ad_en": {"ad_copy": "English"}, "ad_es": {"ad_copy": "Spanish"}},
+        scopes_by_id={"s1": scopes[0]},
+    )
+    assert cons_clean.pending_worst_case_overrides == []
+    cands_no_auth = evaluate_candidates(req_no_auth, scopes, metrics_wc, {}, cons_clean)
+    opt_no_auth = optimize_allocations(req_no_auth, cands_no_auth)
+    assert opt_no_auth["allocations"] == [{"ad_variant_id": "ad_en", "scope": {"scope_id": "s1"}, "allocation_usd": 140}]
+
+
+def test_evaluator_independence_and_pilot_nuances() -> None:
+    from evaluation.main import evaluate_single_case
+
+    repo = DatasetRepository()
+    reqs = {r.case_id: r for r in repo.load_requests("scored")}
+
+    # 1) Evaluator independently rejects partial indivisible split on case_54 even with mistaken empty trace constraints
+    req_54 = reqs["case_54"]
+    bad_54_row = {
+        "case_id": "case_54",
+        "allocations_json": json.dumps([
+            {"ad_variant_id": "ad_42", "scope": {"scope_id": "scope_336"}, "allocation_usd": 71},
+            {"ad_variant_id": "ad_41", "scope": {"scope_id": "scope_336"}, "allocation_usd": 89},
+        ]),
+        "unallocated_budget_usd": "0",
+        "decision_metrics_json": json.dumps([]),
+        "creative_recommendations_json": json.dumps([]),
+        "comparisons_json": json.dumps([]),
+        "evidence_refs_json": json.dumps([{"source_id": "case_54", "detail": "test"}]),
+        "rationale": "Allocated $71 to ad_42 and $89 to ad_41.",
+    }
+    ev_54 = evaluate_single_case(
+        request=req_54,
+        row=bad_54_row,
+        repo=repo,
+        trace_entry={"tool_trace": [{"tool": "get_ad_limits"}], "constraints": ExtractedConstraints().model_dump()},
+    )
+    assert ev_54.verdict == "FAIL"
+    assert ev_54.decision_ok is False
+
+    # 2) Evaluator catches unauthorized allocation to pending ad on case_85 even if trace hallucinated worst-case approval
+    req_85 = reqs["case_85"]
+    scopes_85 = repo.get_case_scopes("case_85")
+    elig_s85 = next(s["scope_id"] for s in scopes_85 if s["eligible"] == 1)
+    bad_85_row = {
+        "case_id": "case_85",
+        "allocations_json": json.dumps([{"ad_variant_id": "ad_182", "scope": {"scope_id": elig_s85}, "allocation_usd": 130}]),
+        "unallocated_budget_usd": "0",
+        "decision_metrics_json": json.dumps([]),
+        "creative_recommendations_json": json.dumps([]),
+        "comparisons_json": json.dumps([]),
+        "evidence_refs_json": json.dumps([{"source_id": "case_85", "detail": "test"}]),
+        "rationale": "Funded pending ad.",
+    }
+    bad_trace_85 = {
+        "tool_trace": [{"tool": "get_secondary_reports"}],
+        "constraints": ExtractedConstraints(
+            pending_worst_case_overrides=[
+                PendingWorstCaseOverride(
+                    ad_id="ad_182", scope_id=elig_s85, authorized_by_request=True,
+                    cohort_denominator=100, adjudicated_count=98, adjudicated_positive_count=0, unresolved_count=2,
+                )
+            ]
+        ).model_dump(),
+    }
+    ev_85 = evaluate_single_case(request=req_85, row=bad_85_row, repo=repo, trace_entry=bad_trace_85)
+    assert ev_85.verdict == "FAIL"
+
+    # 3) Pilot nuance verifier checks: pending vs confounded A/B, funded contradicts "no additional spend", partial benchmark omitted
+    req_99 = reqs["case_99"]
+    metrics_99_mock = [{"delivery_ids": ["delivery_2004"], "scope_id": "scope_1110", "measurement_definitions": ["The final day is a partial export."]}]
+    pooled_pending = [{"comparison_id": "ab-test_1", "is_pending_settlement": True, "is_confounded_design": False}]
+    cand_norm = evaluate_candidates(
+        MarketingRequest(
+            case_id="c_nu", campaign_id="c", question="test", as_of="2026-10-07", decision_deadline="2026-10-10",
+            budget_usd=125.0, objective="cost_per_outcome", success_event="ev", outcome_value_usd=None,
+            incentive_cost_usd=None, secondary_metric="sec", secondary_operator="<=", secondary_limit_pct=12.0,
+        ),
+        [{"scope_id": "s1", "eligible": 1, "max_spend_usd": 62.0}],
+        [{
+            "ad_id": "ad_1", "scope_id": "s1", "spend_usd": 100.0, "qualifying_outcomes": 20,
+            "primary": type("P", (), {"status": "confirmed", "value": 5.0})(),
+            "secondary": type("S", (), {"status": "confirmed", "value": 5.0, "meets_limit": True, "denominator": 100})(),
+        }],
+        {},
+        ExtractedConstraints(),
+    )
+    bad_nuance_row = {
+        "case_id": "case_99",
+        "allocations_json": json.dumps([{"ad_variant_id": "ad_1", "scope": {"scope_id": "s1"}, "allocation_usd": 62}]),
+        "unallocated_budget_usd": "63",
+        "decision_metrics_json": json.dumps([]),
+        "creative_recommendations_json": json.dumps([]),
+        "comparisons_json": json.dumps([{"status": "analyzed", "comparison_id": "ab-test_1", "arms": ["a", "b"], "varied": ["x"], "held_fixed": ["y"], "finding": "Test is confounded while pending."}]),
+        "evidence_refs_json": json.dumps([{"source_id": "case_99", "detail": "ref"}, {"source_id": "ab-test_1", "detail": "ab"}]),
+        "rationale": "There is no additional spend that can be allocated. The A/B test is confounded. Delivery_2004 lacked conversions.",
+    }
+    vr_nu = verify_case_plan(
+        request=req_99,
+        plan=bad_nuance_row,
+        candidates=cand_norm,
+        retrieved_source_ids={"case_99", "ab-test_1"},
+        excluded_source_ids=set(),
+        scopes=[{"scope_id": "s1", "eligible": 1, "max_spend_usd": 62.0}, {"scope_id": "scope_1110", "eligible": 0, "max_spend_usd": None}],
+        pooled_ab=pooled_pending,
+        ad_scope_metrics=metrics_99_mock,
+    )
+    assert not vr_nu.passed
+    assert any("confounded" in e for e in vr_nu.errors)
+    assert any("contradicts non-empty allocations" in e for e in vr_nu.errors)
+    assert any("partial/incomplete" in e for e in vr_nu.errors)
+
+    # 4) Reconcile strips spurious LLM mutually_exclusive / indivisible hallucinations on ordinary caps
+    req_plain = reqs["case_81"]
+    s81_limits, _ = resolve_ad_limits_at_cutoff(
+        repo.get_raw_ad_limits([s["scope_id"] for s in repo.get_case_scopes("case_81")]),
+        req_plain.as_of,
+        req_plain.decision_deadline,
+    )
+    spurious_cons = ExtractedConstraints(
+        mutually_exclusive_reservations=True,
+        variant_economics=[
+            VariantEconomicsOverride(
+                ad_id="ad_124", reservation_price_usd=77.0, is_indivisible_block=True, is_full_budget_alternative=True
+            )
+        ],
+    )
+    cleaned_81 = reconcile_extracted_constraints(spurious_cons, request=req_plain, resolved_limits=s81_limits)
+    assert cleaned_81.mutually_exclusive_reservations is False
+    assert cleaned_81.variant_economics[0].is_indivisible_block is False
+    assert cleaned_81.variant_economics[0].is_full_budget_alternative is False
+
+    # 5) CTA grounding rejects fabricated 'Shop now' reference when ad cta is None
+    bad_cta_row = {
+        "case_id": "case_71",
+        "allocations_json": json.dumps([{"ad_variant_id": "ad_1", "scope": {"scope_id": "s1"}, "allocation_usd": 62}]),
+        "unallocated_budget_usd": "63",
+        "decision_metrics_json": json.dumps([]),
+        "creative_recommendations_json": json.dumps([{"ad_variant_id": "ad_1", "element": "CTA", "proposed_change": "Change CTA", "reference": "Shop now", "source_id": "ad_1"}]),
+        "comparisons_json": json.dumps([]),
+        "evidence_refs_json": json.dumps([{"source_id": "case_71", "detail": "ref"}]),
+        "rationale": "Allocated $62 to ad_1 in s1.",
+    }
+    vr_cta = verify_case_plan(
+        request=reqs["case_71"],
+        plan=bad_cta_row,
+        candidates=cand_norm,
+        retrieved_source_ids={"case_71", "ad_1"},
+        excluded_source_ids=set(),
+        scopes=[{"scope_id": "s1", "eligible": 1, "max_spend_usd": 62.0}],
+        ads_by_id={"ad_1": {"ad_id": "ad_1", "ad_source": "campaign", "ad_copy": "Workout clip", "cta": None}},
+    )
+    assert not vr_cta.passed
+    assert any("CTA reference" in e for e in vr_cta.errors)

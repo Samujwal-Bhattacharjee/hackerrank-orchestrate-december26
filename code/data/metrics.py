@@ -119,6 +119,68 @@ def compute_net_value(
     return round(outcomes * (outcome_value_usd - inc) - spend_usd, decimals)
 
 
+def project_reservation_block(
+    *,
+    historical_spend_usd: float,
+    historical_outcomes: Optional[int],
+    reservation_price_usd: float,
+    objective: str,
+    outcome_value_usd: Optional[float] = None,
+    incentive_cost_usd: float = 0.0,
+    floor_outcomes: bool = False,
+) -> dict[str, Any]:
+    """
+    Project outcomes and objective value for a fixed-price indivisible reservation block
+    across cost_per_outcome, max_confirmed_outcomes, and net_value.
+    Applies floor rounding only when floor_outcomes=True.
+    """
+    if historical_spend_usd <= 0 or historical_outcomes is None or reservation_price_usd <= 0:
+        return {
+            "reservation_price_usd": reservation_price_usd,
+            "projected_outcomes": None,
+            "projected_net_value_usd": None,
+            "projected_cost_per_outcome_usd": None,
+            "objective_value": None,
+            "status": "unavailable",
+        }
+    raw_proj = reservation_price_usd * (historical_outcomes / historical_spend_usd)
+    proj_outcomes: int | float = math.floor(raw_proj + 1e-9) if floor_outcomes else round(raw_proj, 4)
+
+    out: dict[str, Any] = {
+        "reservation_price_usd": round(reservation_price_usd, 2),
+        "raw_projected_outcomes": round(raw_proj, 4),
+        "projected_outcomes": proj_outcomes,
+        "floor_applied": floor_outcomes,
+        "status": "projected",
+    }
+    if objective == "net_value":
+        if outcome_value_usd is None:
+            out["status"] = "unavailable"
+            out["projected_net_value_usd"] = None
+            out["objective_value"] = None
+            return out
+        net_unit_val = float(outcome_value_usd) - float(incentive_cost_usd or 0.0)
+        net_val = round(proj_outcomes * net_unit_val - reservation_price_usd, 2)
+        out["net_unit_value_usd"] = round(net_unit_val, 2)
+        out["projected_net_value_usd"] = net_val
+        out["objective_value"] = net_val
+    elif objective == "max_confirmed_outcomes":
+        out["projected_net_value_usd"] = None
+        out["objective_value"] = proj_outcomes
+    elif objective == "cost_per_outcome":
+        if proj_outcomes <= 0:
+            out["status"] = "unavailable"
+            out["projected_cost_per_outcome_usd"] = None
+            out["objective_value"] = None
+        else:
+            proj_cpo = round(reservation_price_usd / proj_outcomes, 4)
+            out["projected_cost_per_outcome_usd"] = round(proj_cpo, 2)
+            out["objective_value"] = proj_cpo
+    else:
+        raise ValueError(f"Unsupported objective for block projection: '{objective}'")
+    return out
+
+
 def project_full_budget_reservation(
     historical_spend_usd: float,
     historical_outcomes: Optional[int],
@@ -132,23 +194,101 @@ def project_full_budget_reservation(
     projected_outcomes = floor(reservation_price * (historical_outcomes / historical_spend))
     net_value = projected_outcomes * (outcome_value_usd - incentive_cost_usd) - reservation_price
     """
-    if historical_spend_usd <= 0 or historical_outcomes is None:
-        return {
-            "projected_outcomes": None,
-            "projected_net_value_usd": None,
-            "status": "unavailable",
-        }
-    raw_proj = reservation_price_usd * (historical_outcomes / historical_spend_usd)
-    proj_outcomes = math.floor(raw_proj + 1e-9) if floor_outcomes else round(raw_proj, 2)
-    net_unit_val = outcome_value_usd - incentive_cost_usd
-    net_val = round(proj_outcomes * net_unit_val - reservation_price_usd, 2)
-    return {
-        "raw_projected_outcomes": round(raw_proj, 4),
-        "projected_outcomes": proj_outcomes,
-        "net_unit_value_usd": round(net_unit_val, 2),
-        "projected_net_value_usd": net_val,
-        "status": "projected",
+    return project_reservation_block(
+        historical_spend_usd=historical_spend_usd,
+        historical_outcomes=historical_outcomes,
+        reservation_price_usd=reservation_price_usd,
+        objective="net_value",
+        outcome_value_usd=outcome_value_usd,
+        incentive_cost_usd=incentive_cost_usd,
+        floor_outcomes=floor_outcomes,
+    )
+
+
+def evaluate_pending_worst_case(
+    *,
+    operator: str,
+    limit_pct: float,
+    cohort_denominator: int,
+    adjudicated_count: int,
+    adjudicated_positive_count: int,
+    unresolved_count: int,
+    db_denominator: Optional[int] = None,
+    authorized_by_request: bool = False,
+) -> dict[str, Any]:
+    """
+    Conservatively evaluate an explicitly authorized pending secondary cohort:
+    - <= (failure-rate metric): unresolved count treated as failures in worst case;
+      0 extra failures in best case.
+    - >= (success/share metric): unresolved count treated as failures (0 extra successes) in
+      worst case; all unresolved as successes in best case.
+    Returns conservative_eligible=False whenever unauthorized or counts are inconsistent.
+    """
+    base = {
+        "authorized_by_request": bool(authorized_by_request),
+        "operator": operator,
+        "limit_pct": float(limit_pct),
+        "cohort_denominator": cohort_denominator,
+        "adjudicated_count": adjudicated_count,
+        "adjudicated_positive_count": adjudicated_positive_count,
+        "unresolved_count": unresolved_count,
+        "best_case_pct": None,
+        "worst_case_pct": None,
+        "meets_worst_case": False,
+        "max_additional_failures_tolerated": None,
+        "consistent": False,
+        "reason": "",
     }
+    if not authorized_by_request:
+        base["reason"] = "pending_worst_case_not_authorized_by_request"
+        return base
+    if (
+        cohort_denominator <= 0
+        or adjudicated_count < 0
+        or unresolved_count < 0
+        or adjudicated_positive_count < 0
+        or adjudicated_positive_count > adjudicated_count
+        or (adjudicated_count + unresolved_count) != cohort_denominator
+    ):
+        base["reason"] = "inconsistent_cohort_counts"
+        return base
+    if db_denominator is not None and int(db_denominator) != cohort_denominator:
+        base["reason"] = "cohort_denominator_mismatch_with_db"
+        return base
+
+    if operator == "<=":
+        best_pct = compute_rate_pct(adjudicated_positive_count, cohort_denominator)
+        worst_pct = compute_rate_pct(adjudicated_positive_count + unresolved_count, cohort_denominator)
+        meets = bool(evaluate_limit(worst_pct, "<=", limit_pct))
+        max_total = max_failures_within_limit(cohort_denominator, "<=", limit_pct)
+        max_add = (max_total - adjudicated_positive_count) if max_total is not None else None
+    elif operator == ">=":
+        # Conservative lower bound treats all unresolved observations as failures (0 successes added)
+        worst_pct = compute_rate_pct(adjudicated_positive_count, cohort_denominator)
+        best_pct = compute_rate_pct(adjudicated_positive_count + unresolved_count, cohort_denominator)
+        meets = bool(evaluate_limit(worst_pct, ">=", limit_pct))
+        min_req = max_failures_within_limit(cohort_denominator, ">=", limit_pct)
+        # Max unresolved failures tolerable = (adjudicated_successes + unresolved - min_req_successes) = max_add_failures
+        max_add = (
+            (adjudicated_positive_count + unresolved_count - min_req)
+            if min_req is not None
+            else None
+        )
+    else:
+        base["reason"] = f"unsupported_operator_{operator}"
+        return base
+
+    base.update(
+        {
+            "best_case_pct": best_pct,
+            "worst_case_pct": worst_pct,
+            "meets_worst_case": meets,
+            "max_additional_failures_tolerated": max_add,
+            "consistent": True,
+            "reason": "worst_case_within_limit" if meets else "worst_case_exceeds_limit",
+        }
+    )
+    return base
 
 
 def _aggregate_outcome_status(statuses: list[str], outcomes: Optional[int], objective: str) -> str:

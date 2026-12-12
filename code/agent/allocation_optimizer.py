@@ -8,9 +8,12 @@ from typing import Any, Optional
 from scipy.optimize import Bounds, LinearConstraint, milp
 import numpy as np
 
-from agent.constraint_extractor import ExtractedConstraints, VariantEconomicsOverride
+from agent.constraint_extractor import ExtractedConstraints, PendingWorstCaseOverride, VariantEconomicsOverride
 from data.cutoff_engine import ResolvedAdLimit
-from data.metrics import project_full_budget_reservation
+from data.metrics import (
+    evaluate_pending_worst_case,
+    project_reservation_block,
+)
 from data.repository import MarketingRequest
 
 
@@ -37,11 +40,13 @@ class CandidatePlacement:
     ineligible_reason: Optional[str] = None
     projection: Optional[dict[str, Any]] = None
     reservation_price_usd: Optional[float] = None
+    is_indivisible_block: bool = False
+    pending_worst_case: Optional[dict[str, Any]] = None
 
 
 def _find_override(
-    overrides: list[VariantEconomicsOverride], ad_id: str, scope_id: str
-) -> Optional[VariantEconomicsOverride]:
+    overrides: list[Any], ad_id: str, scope_id: str
+) -> Optional[Any]:
     exact = [o for o in overrides if o.ad_id == ad_id and o.scope_id == scope_id]
     if exact:
         return exact[0]
@@ -86,7 +91,10 @@ def evaluate_candidates(
 
         primary = m["primary"]
         secondary = m["secondary"]
-        override = _find_override(constraints.variant_economics, ad_id, scope_id)
+        override: Optional[VariantEconomicsOverride] = _find_override(constraints.variant_economics, ad_id, scope_id)
+        pw_override: Optional[PendingWorstCaseOverride] = _find_override(
+            constraints.pending_worst_case_overrides, ad_id, scope_id
+        )
 
         reasons: list[str] = []
         if not scope_elig:
@@ -99,10 +107,26 @@ def evaluate_candidates(
             reasons.append("ad_limit_zero")
         if rem_cap is not None and rem_cap <= 0:
             reasons.append("remaining_capacity_zero")
-        if secondary.status != "confirmed":
+
+        pending_wc: Optional[dict[str, Any]] = None
+        if secondary.status == "confirmed":
+            if secondary.meets_limit is not True:
+                reasons.append("secondary_limit_failed")
+        elif secondary.status == "pending" and pw_override is not None:
+            pending_wc = evaluate_pending_worst_case(
+                operator=request.secondary_operator,
+                limit_pct=request.secondary_limit_pct,
+                cohort_denominator=pw_override.cohort_denominator,
+                adjudicated_count=pw_override.adjudicated_count,
+                adjudicated_positive_count=pw_override.adjudicated_positive_count,
+                unresolved_count=pw_override.unresolved_count,
+                db_denominator=secondary.denominator,
+                authorized_by_request=pw_override.authorized_by_request,
+            )
+            if not pending_wc["consistent"] or not pending_wc["meets_worst_case"]:
+                reasons.append(f"secondary_pending_{pending_wc['reason']}")
+        else:
             reasons.append(f"secondary_{secondary.status}")
-        elif secondary.meets_limit is not True:
-            reasons.append("secondary_limit_failed")
 
         if primary.status not in ("confirmed", "projected") or primary.value is None:
             reasons.append(f"primary_{primary.status}")
@@ -121,43 +145,65 @@ def evaluate_candidates(
         if eff_cap <= 0 and not reasons:
             reasons.append("effective_cap_zero")
 
-        # Determine objective efficiency score per dollar
+        # Determine objective efficiency score per dollar and optional indivisible block projection
         score = 0.0
         projection: Optional[dict[str, Any]] = None
         res_price: Optional[float] = None
+        is_indiv = bool(
+            override and (override.is_indivisible_block or override.is_full_budget_alternative)
+        )
 
-        if (
-            request.objective == "net_value"
-            and override
-            and override.is_full_budget_alternative
-            and override.reservation_price_usd
-        ):
+        if is_indiv:
+            res_price = (
+                float(override.reservation_price_usd)
+                if override and override.reservation_price_usd is not None
+                else (ad_cap if ad_cap is not None else float(request.budget_usd))
+            )
             unit_val = (
                 override.outcome_value_usd
-                if override.outcome_value_usd is not None
+                if override and override.outcome_value_usd is not None
                 else request.outcome_value_usd
             )
-            if unit_val is not None and unit_val > 0:
-                res_price = float(override.reservation_price_usd)
-                inc_val = (
-                    override.incentive_cost_usd
-                    if override.incentive_cost_usd is not None
-                    else (request.incentive_cost_usd or 0.0)
-                )
-                projection = project_full_budget_reservation(
+            inc_val = (
+                override.incentive_cost_usd
+                if override and override.incentive_cost_usd is not None
+                else (request.incentive_cost_usd or 0.0)
+            )
+            floor_req = bool(override and override.floor_projected_outcomes)
+            if res_price <= 0 or res_price > eff_cap + 1e-9:
+                reasons.append("indivisible_block_exceeds_capacity")
+            else:
+                projection = project_reservation_block(
                     historical_spend_usd=m["spend_usd"],
                     historical_outcomes=m["qualifying_outcomes"],
                     reservation_price_usd=res_price,
-                    outcome_value_usd=float(unit_val),
-                    incentive_cost_usd=inc_val,
-                    floor_outcomes=override.floor_projected_outcomes,
+                    objective=request.objective,
+                    outcome_value_usd=float(unit_val) if unit_val is not None else None,
+                    incentive_cost_usd=float(inc_val),
+                    floor_outcomes=floor_req,
                 )
-                net_v = projection.get("projected_net_value_usd")
-                if net_v is None or net_v <= 0:
-                    reasons.append("non_positive_projected_net_value")
-                else:
-                    score = float(net_v) / res_price
-        if projection is None and primary.value is not None:
+                if projection.get("status") != "projected":
+                    reasons.append("projection_unavailable")
+                elif request.objective == "net_value":
+                    net_v = projection.get("projected_net_value_usd")
+                    if net_v is None or net_v <= 0:
+                        reasons.append("non_positive_projected_net_value")
+                    else:
+                        score = float(net_v) / res_price
+                elif request.objective == "max_confirmed_outcomes":
+                    proj_out = projection.get("projected_outcomes")
+                    if proj_out is None or proj_out <= 0:
+                        reasons.append("non_positive_projected_outcomes")
+                    else:
+                        score = float(proj_out) / res_price
+                elif request.objective == "cost_per_outcome":
+                    proj_cpo = projection.get("projected_cost_per_outcome_usd")
+                    if proj_cpo is None or proj_cpo <= 0:
+                        reasons.append("invalid_projected_cost_per_outcome")
+                    else:
+                        score = 1.0 / float(proj_cpo)
+
+        if projection is None and not is_indiv and primary.value is not None:
             if request.objective == "cost_per_outcome":
                 if float(primary.value) <= 0:
                     reasons.append("invalid_cost_per_outcome")
@@ -197,9 +243,26 @@ def evaluate_candidates(
                 ineligible_reason=",".join(reasons) if reasons else None,
                 projection=projection,
                 reservation_price_usd=res_price,
+                is_indivisible_block=is_indiv,
+                pending_worst_case=pending_wc,
             )
         )
     return candidates
+
+
+def _indivisible_selection_score(cand: CandidatePlacement, objective: str) -> float:
+    """Return total block objective value to maximize when selecting whole blocks."""
+    price = float(cand.reservation_price_usd or cand.effective_cap_usd)
+    proj = cand.projection or {}
+    if objective == "net_value":
+        val = proj.get("projected_net_value_usd")
+        return float(val) if val is not None else float(cand.score_per_dollar * price)
+    if objective == "max_confirmed_outcomes":
+        val = proj.get("projected_outcomes")
+        return float(val) if val is not None else float(cand.score_per_dollar * price)
+    # cost_per_outcome: minimize projected CPO (= maximize 1 / projected_cpo for single selection,
+    # or expected outcomes per dollar * price in multi-block selection)
+    return float(cand.score_per_dollar * price)
 
 
 def optimize_allocations(
@@ -212,7 +275,8 @@ def optimize_allocations(
     - Sum(allocations) <= request.budget_usd
     - Sum(allocations in scope_id) <= scope.max_spend_usd (when present)
     - Allocation(ad_id, scope_id) <= effective_cap_usd
-    - Optional mutually exclusive full-budget reservation choice (at most 1 winner)
+    - Indivisible booking blocks are selected strictly in full or rejected (never partial).
+    - Mutually exclusive alternatives allow at most one complete block across all objectives.
     - Never allocates to candidates that fail secondary limit or lack settled evidence.
     """
     budget = float(request.budget_usd)
@@ -225,14 +289,14 @@ def optimize_allocations(
             "selected_candidates": [],
         }
 
-    # Mode 1: Mutually exclusive full-budget reservation bookings (net_value full-budget alternatives only)
-    if request.objective == "net_value" and (
-        mutually_exclusive_reservations or any(c.reservation_price_usd is not None for c in eligible)
-    ):
+    # Mode 1: At-most-one mutually exclusive complete-block alternatives across ALL 3 objectives
+    has_indiv = any(c.is_indivisible_block for c in eligible)
+    if mutually_exclusive_reservations:
+        pool = [c for c in eligible if c.is_indivisible_block] if has_indiv else eligible
         feasible = [
             c
-            for c in eligible
-            if (c.reservation_price_usd or c.effective_cap_usd) <= budget + 1e-9
+            for c in pool
+            if (c.reservation_price_usd or c.effective_cap_usd) <= min(budget, c.effective_cap_usd) + 1e-9
         ]
         if not feasible:
             return {
@@ -240,16 +304,26 @@ def optimize_allocations(
                 "unallocated_budget_usd": _clean_number(budget),
                 "selected_candidates": [],
             }
-        # Pick the single option with highest total projected net value (tie-break by lower cost, ad_id)
-        best = max(
-            feasible,
-            key=lambda c: (
-                (c.projection or {}).get("projected_net_value_usd")
-                or (c.score_per_dollar * (c.reservation_price_usd or c.effective_cap_usd)),
-                -(c.reservation_price_usd or c.effective_cap_usd),
-                c.ad_id,
-            ),
-        )
+        # Compare complete feasible blocks strictly according to the actual client objective
+        ordered_feas = sorted(feasible, key=lambda c: (c.ad_id, c.scope_id))
+        if request.objective == "cost_per_outcome":
+            best = max(
+                ordered_feas,
+                key=lambda c: (
+                    round(c.score_per_dollar, 8),  # highest 1 / projected_cpo => lowest expected CPO
+                    round(_indivisible_selection_score(c, request.objective), 6),
+                    -(c.reservation_price_usd or c.effective_cap_usd),
+                ),
+            )
+        else:
+            best = max(
+                ordered_feas,
+                key=lambda c: (
+                    round(_indivisible_selection_score(c, request.objective), 6),
+                    round(c.score_per_dollar, 8),
+                    -(c.reservation_price_usd or c.effective_cap_usd),
+                ),
+            )
         amt = _clean_number(best.reservation_price_usd or best.effective_cap_usd)
         unalloc = _clean_number(round(budget - float(amt), 2))
         return {
@@ -264,41 +338,64 @@ def optimize_allocations(
             "selected_candidates": [best],
         }
 
-    # Mode 2: Continuous/integer MILP maximizing objective value per USD subject to budget & scope caps
-    # Order candidates deterministically so tie-breaks prefer lower ad_id, scope_id
+    # Mode 2: Mixed/binary MILP supporting non-exclusive indivisible whole blocks (0/1) and continuous placements
     ordered = sorted(eligible, key=lambda c: (-c.score_per_dollar, c.ad_id, c.scope_id))
     n = len(ordered)
-    # Objective: maximize sum(score_i * x_i) -> minimize -score_i * x_i
-    # Add tiny deterministic tie-breaker per index so identical scores pick lowest (ad_id, scope_id)
-    c_vec = np.array([-(cand.score_per_dollar + (n - i) * 1e-9) for i, cand in enumerate(ordered)])
+    unit_prices = np.array(
+        [
+            float(cand.reservation_price_usd or cand.effective_cap_usd)
+            if cand.is_indivisible_block
+            else 1.0
+            for cand in ordered
+        ],
+        dtype=float,
+    )
+    var_ubs = np.array(
+        [
+            (1.0 if (cand.reservation_price_usd or cand.effective_cap_usd) <= min(budget, cand.effective_cap_usd) + 1e-9 else 0.0)
+            if cand.is_indivisible_block
+            else float(cand.effective_cap_usd)
+            for cand in ordered
+        ],
+        dtype=float,
+    )
 
-    rows_A = []
-    ub_list = []
+    obj_coeffs = []
+    for i, cand in enumerate(ordered):
+        if cand.is_indivisible_block:
+            val = _indivisible_selection_score(cand, request.objective)
+            obj_coeffs.append(-(val + (n - i) * 1e-9))
+        else:
+            obj_coeffs.append(-(cand.score_per_dollar + (n - i) * 1e-9))
+    c_vec = np.array(obj_coeffs, dtype=float)
 
-    # Global budget constraint
-    rows_A.append(np.ones(n))
-    ub_list.append(budget)
+    rows_A = [unit_prices.copy()]
+    ub_list = [budget]
 
-    # Per-scope cap constraints (handles multiple eligible ads competing within the same scope)
     scope_caps: dict[str, float] = {}
     for cand in ordered:
         if cand.scope_cap_usd is not None:
             scope_caps[cand.scope_id] = cand.scope_cap_usd
     for sid, scap in scope_caps.items():
-        row = np.array([1.0 if cand.scope_id == sid else 0.0 for cand in ordered])
+        row = np.array(
+            [unit_prices[idx] if cand.scope_id == sid else 0.0 for idx, cand in enumerate(ordered)],
+            dtype=float,
+        )
         rows_A.append(row)
         ub_list.append(scap)
 
     A = np.vstack(rows_A)
     lb = np.full(len(ub_list), -np.inf)
     ub = np.array(ub_list, dtype=float)
-    var_bounds = Bounds(lb=np.zeros(n), ub=np.array([cand.effective_cap_usd for cand in ordered]))
+    var_bounds = Bounds(lb=np.zeros(n), ub=var_ubs)
 
-    # Prefer integer USD allocations when all caps & budget are whole numbers (matches sample_output.csv)
     all_whole = _is_whole(budget) and all(_is_whole(c.effective_cap_usd) for c in ordered) and all(
         _is_whole(v) for v in scope_caps.values()
     )
-    integrality = np.ones(n) if all_whole else np.zeros(n)
+    integrality = np.array(
+        [1 if (cand.is_indivisible_block or all_whole) else 0 for cand in ordered],
+        dtype=int,
+    )
 
     res = milp(
         c=c_vec,
@@ -313,8 +410,13 @@ def optimize_allocations(
     allocs: list[dict[str, Any]] = []
     selected: list[CandidatePlacement] = []
     total_allocated = 0.0
-    for cand, val in zip(ordered, res.x):
-        amt_float = round(float(val), 2)
+    for idx, (cand, val) in enumerate(zip(ordered, res.x)):
+        if cand.is_indivisible_block:
+            if float(val) < 0.5:
+                continue
+            amt_float = round(float(unit_prices[idx]), 2)
+        else:
+            amt_float = round(float(val), 2)
         if amt_float > 1e-6:
             cleaned = _clean_number(amt_float)
             allocs.append(

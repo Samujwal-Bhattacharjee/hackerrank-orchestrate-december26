@@ -13,6 +13,7 @@ from agent.constraint_extractor import (
     ConstraintExtractor,
     ExtractedConstraints,
     compute_test_feasibility,
+    parse_indivisible_reservations,
 )
 from agent.reasoning import CaseToolbelt, LLMClient, TOOL_SCHEMAS, load_system_prompt
 from agent.verifier import VerificationReport, verify_case_plan
@@ -149,7 +150,33 @@ def build_pooled_ab_comparisons(
                     "held_fixed": arm_rows[0]["held_fixed"],
                 }
             )
-        summaries.append({"comparison_id": comp_id, "arms": arm_summaries})
+        is_pending_settlement = any(
+            a["qualifying_outcomes"] is None or a["secondary_rate_pct"] is None
+            for a in arm_summaries
+        )
+        arm_scope_sets = [tuple(a["scope_ids"]) for a in arm_summaries]
+        multi_scope_confound = len(set(arm_scope_sets)) > 1 or any(len(s) > 1 for s in arm_scope_sets)
+        assign_txt = " ".join(str(a.get("assignment_method") or "") for a in arm_summaries).lower()
+        roster_confound = any(
+            kw in assign_txt
+            for kw in ("non-random", "not randomized", "unreconciled", "cross-list", "different audience", "ineligible")
+        )
+        is_confounded_design = bool(multi_scope_confound or roster_confound)
+        if is_confounded_design:
+            classification = "confounded_design"
+        elif is_pending_settlement:
+            classification = "unconfounded_pending_settlement"
+        else:
+            classification = "settled_clean"
+        summaries.append(
+            {
+                "comparison_id": comp_id,
+                "design_assessment": classification,
+                "is_pending_settlement": is_pending_settlement,
+                "is_confounded_design": is_confounded_design,
+                "arms": arm_summaries,
+            }
+        )
     return summaries
 
 
@@ -211,6 +238,9 @@ class CampaignAgentPlanner:
             outcome_snaps=out_res["latest_snapshots"],
             ab_test_rows=ab_res["ab_test_rows"],
             video_segments=perf_res["video_segment_metrics"],
+            resolved_limits=resolved_limits,
+            deliveries=deliveries,
+            secondary_snaps=sec_snaps,
         )
 
         # 3. Inspect required creative assets via multimodal inspector (respecting crop specs)
@@ -380,8 +410,11 @@ class CampaignAgentPlanner:
             proposed_test_requested=constraints.proposed_test_spec.test_requested,
             creative_edit_requested=constraints.creative_edit_or_brief_requested,
             allow_proposed_comparison=allow_proposed,
+            mutually_exclusive_reservations=constraints.mutually_exclusive_reservations,
             ads_by_id=ads_by_id,
             inspected_creatives_by_ad=inspected_by_ad,
+            pooled_ab=pooled_ab,
+            ad_scope_metrics=ad_scope_metrics,
         )
 
         repair_history: list[list[str]] = []
@@ -434,8 +467,11 @@ class CampaignAgentPlanner:
                 proposed_test_requested=constraints.proposed_test_spec.test_requested,
                 creative_edit_requested=constraints.creative_edit_or_brief_requested,
                 allow_proposed_comparison=allow_proposed,
+                mutually_exclusive_reservations=constraints.mutually_exclusive_reservations,
                 ads_by_id=ads_by_id,
                 inspected_creatives_by_ad=inspected_by_ad,
+                pooled_ab=pooled_ab,
+                ad_scope_metrics=ad_scope_metrics,
             )
 
         return {
@@ -517,11 +553,15 @@ class CampaignAgentPlanner:
         # Serialize compact, deduplicated evidence packet for LLM reasoning
         req = kwargs["request"]
         metrics_clean = []
+        scope_elig_map = {s["scope_id"]: bool(s["eligible"] == 1) for s in kwargs["scopes"]}
+        cand_by_pair = {(c.ad_id, c.scope_id): c for c in kwargs["candidates"]}
         for m in kwargs["ad_scope_metrics"]:
+            c_obj = cand_by_pair.get((m["ad_id"], m["scope_id"]))
             metrics_clean.append(
                 {
                     "ad_id": m["ad_id"],
                     "scope_id": m["scope_id"],
+                    "scope_eligible": scope_elig_map.get(m["scope_id"]),
                     "delivery_ids": m["delivery_ids"],
                     "delivery_dates": m["delivery_dates"],
                     "spend_usd": m["spend_usd"],
@@ -536,6 +576,7 @@ class CampaignAgentPlanner:
                     "secondary": m["secondary"].to_secondary_dict(include_counts=True),
                     "secondary_settles_on": m["secondary_settles_on"],
                     "tolerance_threshold_count": m["tolerance_threshold_count"],
+                    "pending_worst_case_evaluation": c_obj.pending_worst_case if c_obj else None,
                     "outcome_report_ids": m["outcome_report_ids"],
                     "secondary_report_ids": m["secondary_report_ids"],
                 }
@@ -565,6 +606,10 @@ class CampaignAgentPlanner:
             "budget_usd": req.budget_usd,
             "allocated_total_usd": allocated_total,
             "unallocated_budget_usd": kwargs["optimization"]["unallocated_budget_usd"],
+            "allocation_meaning": (
+                f"funded_placements holds NEW recommended spend (${allocated_total:.2f}) for this booking, "
+                f"NOT already-spent budget (remaining unallocated=${kwargs['optimization']['unallocated_budget_usd']})."
+            ),
             "funded_placements": [
                 {
                     "ad_variant_id": a["ad_variant_id"],
@@ -576,6 +621,14 @@ class CampaignAgentPlanner:
                     ),
                     "secondary": next(
                         (m["secondary"] for m in metrics_clean if m["ad_id"] == a["ad_variant_id"] and m["scope_id"] == a["scope"]["scope_id"]),
+                        None,
+                    ),
+                    "pending_worst_case_evaluation": next(
+                        (
+                            m["pending_worst_case_evaluation"]
+                            for m in metrics_clean
+                            if m["ad_id"] == a["ad_variant_id"] and m["scope_id"] == a["scope"]["scope_id"]
+                        ),
                         None,
                     ),
                 }
@@ -620,7 +673,10 @@ class CampaignAgentPlanner:
                     "effective_cap_usd": c.effective_cap_usd,
                     "is_eligible_for_funding": c.is_eligible_for_funding,
                     "ineligible_reason": c.ineligible_reason,
+                    "is_indivisible_block": c.is_indivisible_block,
+                    "reservation_price_usd": c.reservation_price_usd,
                     "projection": c.projection,
+                    "pending_worst_case": c.pending_worst_case,
                 }
                 for c in kwargs["candidates"]
             ],
@@ -646,10 +702,10 @@ class CampaignAgentPlanner:
             "ONLY call retrieval tools (e.g. inspect_creative or get_secondary_reports) if you still need an uninspected creative or missing detail, "
             "otherwise reply with just 'READY' (do not draft JSON yet) so we move straight to final validated JSON synthesis.\n"
             "Requirements:\n"
-            "1. Only cite source_ids present in retrieved_source_ids. Include case_id and key scope/report/limit/ab-test/creative source_ids.\n"
-            "2. Include creative_recommendations ONLY when the request asks for a creative edit, opening change, copy/visual test, testable sentence, new creative brief, or flags a creative/crop/market/language violation (emit [] otherwise). Anchor edits on a funded/eligible delivered ad when available; for creative_recommendations[].reference on ad_X, ONLY quote text from client_ads[ad_X].ad_copy or ad_X's OWN inspected media/video_segments — NEVER borrow copy from a sibling ad (or omit reference if adding a net-new sentence).\n"
-            "3. Include comparisons ONLY when warranted: use status='analyzed' ONLY for real comparison_ids present in pooled_ab_comparisons (NEVER invent a comparison_id; if pooled_ab_comparisons is empty, emit NO analyzed comparison). ONLY emit status='proposed' when test_requested is true or pooled_ab_comparisons has a confounded/incomplete test needing a follow-up (emit [] when allow_proposed_comparison is false — NEVER invent unsolicited proposed tests on pure allocation/math requests). For a copy/creative edit test on ad_X, name the two arms descriptively such as ['Current ad_X copy', 'ad_X with <specific edit>'] and NEVER cite undelivered ad_ids; do NOT set estimated_cost_usd unless test prices are explicitly given.\n"
+            "1. Only cite actual database IDs present in retrieved_source_ids (e.g. case_*, scope_*, ad_*, delivery_*, outcome-report_*, secondary-report_*, ad-limit_*, ab-test_*, video-segment_*). NEVER use JSON wrapper field names such as 'ad_scope_metrics' or 'verified_allocation_summary' as source_ids.\n"
+            "2. Include creative_recommendations ONLY when the request asks for a creative edit, opening change, copy/visual test, testable sentence, new creative brief, or flags a creative/crop/market/language violation (emit [] otherwise). Anchor edits on a funded/eligible delivered ad when available; for creative_recommendations[].reference on ad_X, ONLY quote text from client_ads[ad_X].ad_copy or ad_X's OWN inspected media/video_segments — NEVER borrow copy from a sibling ad (or omit reference if adding a net-new sentence). When an active ad_limit specifies an image crop percentage plus keeping supplied caption/CTA unchanged or excluding artwork/addresses, state BOTH the normalized crop percentage AND the required caption/CTA/exclusion conditions explicitly.\n"
+            "3. Include comparisons ONLY when warranted: comparisons[].status MUST ALWAYS be strictly 'analyzed' or 'proposed' (NEVER output 'unconfounded_pending_settlement' or 'pending_verification' as status). Use status='analyzed' ONLY for real comparison_ids present in pooled_ab_comparisons (NEVER invent a comparison_id; if pooled_ab_comparisons is empty, emit NO analyzed comparison). Check pooled_ab_comparisons[].design_assessment: if 'unconfounded_pending_settlement' (design/roster held fixed while outcomes or secondary are pending), describe it in finding as pending/incomplete waiting for settlement — NEVER call an unconfounded pending test 'confounded'; reserve 'confounded' ONLY when is_confounded_design is true (e.g. scope/audience/roster confounding). ONLY emit status='proposed' when test_requested is true or pooled_ab_comparisons has a confounded/incomplete test needing a follow-up (emit [] when allow_proposed_comparison is false — NEVER invent unsolicited proposed tests on pure allocation/math requests). For a copy/creative edit test on ad_X, name the two arms descriptively such as ['Current ad_X copy', 'ad_X with <specific edit>'] and NEVER cite undelivered ad_ids; do NOT set estimated_cost_usd unless test prices are explicitly given.\n"
             "4. Populate blocked_pairs ONLY if creative copy/image/crop violates a scope/market/language/artwork restriction.\n"
-            "5. Your rationale MUST strictly agree with verified_allocation_summary (funded_placements, allocated_total_usd, unallocated_budget_usd, and secondary.meets_limit). Even if the user question describes a reviewer's mistaken rule or boundary concern, report the verified operator outcome and actual committed allocations accurately.\n\n"
+            "5. Your rationale MUST strictly agree with verified_allocation_summary (funded_placements, allocated_total_usd, unallocated_budget_usd, and secondary.meets_limit). When allocated_total_usd > 0, state the newly allocated dollars clearly and NEVER claim 'no additional spend can be allocated'; never describe an option with remaining_capacity=0, max_spend=0, or future effective_on > as_of as currently funded or usable before cutoff. When evaluating a named reference/benchmark delivery_*, explicitly state any 'partial'/'incomplete' export limitation and whether its scope is eligible (eligible=1 vs eligible=0). When pending_worst_case_evaluation is present on a funded placement, you MUST explicitly write ALL of: the adjudicated/unresolved/denominator counts, 'best-case <X>%', 'worst-case <Y>%', '<operator> <limit>%', and maximum additional failures tolerated in BOTH evidence_refs and rationale.\n\n"
             + json.dumps(serializable, ensure_ascii=False, default=str)
         )

@@ -49,7 +49,28 @@ class UsageTracker:
     """Thread-safe aggregator for real model calls, token counts, and estimated costs."""
 
     calls: list[ModelCallRecord] = field(default_factory=list)
+    retry_events: list[dict[str, Any]] = field(default_factory=list)
     _lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
+
+    def record_retry(
+        self,
+        *,
+        case_id: str,
+        model: str,
+        error: str,
+        is_rate_limit: bool,
+        is_quota_exhausted: bool,
+    ) -> None:
+        with self._lock:
+            self.retry_events.append(
+                {
+                    "case_id": case_id,
+                    "model": model,
+                    "is_rate_limit": is_rate_limit,
+                    "is_quota_exhausted": is_quota_exhausted,
+                    "error": error[:200],
+                }
+            )
 
     def record(
         self,
@@ -124,6 +145,8 @@ class UsageTracker:
             "avg_tokens_per_request": round(total_tokens / denom, 2),
             "estimated_total_cost_usd": round(total_cost, 6),
             "estimated_cost_per_request_usd": round(total_cost / denom, 6),
+            "transient_retry_count": len(self.retry_events),
+            "rate_limit_error_count": sum(1 for e in self.retry_events if e.get("is_rate_limit")),
             "by_model": list(by_model.values()),
         }
 
@@ -206,6 +229,7 @@ class LLMClient:
                     system_prompt=system_prompt,
                     user_prompt=user_prompt,
                     schema=schema,
+                    case_id=case_id,
                 )
             elif self.config.provider in ("openai", "openrouter"):
                 raw_text, in_tok, out_tok, cached_tok = self._call_openai_structured(
@@ -375,6 +399,7 @@ class LLMClient:
                     response_mime_type="application/json",
                     automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
                 ),
+                case_id=case_id,
             )
             usage = resp.usage_metadata
             actual_model = getattr(resp, "model_version", None) or model
@@ -490,7 +515,7 @@ class LLMClient:
         )
 
     def _gemini_generate_with_fallback(
-        self, client: Any, model: str, contents: Any, config: Any
+        self, client: Any, model: str, contents: Any, config: Any, case_id: str = ""
     ) -> Any:
         with self._exhausted_lock:
             exhausted = set(self._exhausted_models)
@@ -512,7 +537,16 @@ class LLMClient:
                 except Exception as exc:
                     last_exc = exc
                     msg = str(exc)
-                    if "PerDay" in msg or "GenerateRequestsPerDay" in msg or "limit: 0" in msg or "404" in msg or "NOT_FOUND" in msg:
+                    is_quota = "PerDay" in msg or "GenerateRequestsPerDay" in msg or "limit: 0" in msg
+                    is_rate = is_quota or "429" in msg or "RESOURCE_EXHAUSTED" in msg
+                    if is_quota or "404" in msg or "NOT_FOUND" in msg:
+                        self.tracker.record_retry(
+                            case_id=case_id,
+                            model=m,
+                            error=msg,
+                            is_rate_limit=is_rate,
+                            is_quota_exhausted=is_quota,
+                        )
                         with self._exhausted_lock:
                             self._exhausted_models.add(m)
                         break  # Immediately move to next non-exhausted model
@@ -532,6 +566,13 @@ class LLMClient:
                             "ReadTimeout",
                         )
                     ):
+                        self.tracker.record_retry(
+                            case_id=case_id,
+                            model=m,
+                            error=msg,
+                            is_rate_limit=is_rate,
+                            is_quota_exhausted=False,
+                        )
                         if m != candidates[-1] and "429" not in msg:
                             break  # Quick failover on transient server stall
                         m_delay = re.search(r"retry in (\d+(?:\.\d+)?)s", msg, re.I)
@@ -546,7 +587,7 @@ class LLMClient:
         raise last_exc
 
     def _call_gemini_structured(
-        self, model: str, system_prompt: str, user_prompt: str, schema: Type[TModel]
+        self, model: str, system_prompt: str, user_prompt: str, schema: Type[TModel], case_id: str = ""
     ) -> tuple[str, int, int, int, int, str]:
         from google.genai import types
 
@@ -566,6 +607,7 @@ class LLMClient:
             model=model,
             contents=user_prompt,
             config=types.GenerateContentConfig(**cfg_kwargs),
+            case_id=case_id,
         )
         usage = resp.usage_metadata
         actual_model = getattr(resp, "model_version", None) or model
@@ -698,6 +740,7 @@ class LLMClient:
                     tools=gemini_tools,
                     automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
                 ),
+                case_id=case_id,
             )
             usage = resp.usage_metadata
             actual_model = getattr(resp, "model_version", None) or model
@@ -765,6 +808,7 @@ class LLMClient:
                 model=cur_model,
                 contents=contents,
                 config=types.GenerateContentConfig(**cur_cfg),
+                case_id=case_id,
             )
             usage = final_resp.usage_metadata
             actual_model = getattr(final_resp, "model_version", None) or cur_model

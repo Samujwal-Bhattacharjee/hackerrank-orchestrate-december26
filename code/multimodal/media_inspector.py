@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import math
 import subprocess
 from pathlib import Path
 from typing import Any, Optional
@@ -66,12 +67,30 @@ def extract_technical_metadata(full_path: Path) -> dict[str, Any]:
     return {"kind": "unknown", "bytes": full_path.stat().st_size}
 
 
+def normalize_crop_top_pct(crop_top_pct: Optional[float]) -> Optional[float]:
+    """
+    Normalize a top-height crop percentage to (0.0, 100.0]:
+    - 0 < val <= 1.0 is interpreted as a fraction and multiplied by 100 (e.g. 0.76 -> 76.0).
+    - 1.0 < val <= 100.0 is treated as an existing percentage (e.g. 76.0 -> 76.0).
+    - Values <= 0 or > 100 (or non-finite) raise ValueError.
+    """
+    if crop_top_pct is None:
+        return None
+    val = float(crop_top_pct)
+    if not math.isfinite(val) or val <= 0.0 or val > 100.0:
+        raise ValueError(f"Invalid crop_top_pct={crop_top_pct!r}: expected value in (0, 100].")
+    if val <= 1.0:
+        val *= 100.0
+    return round(val, 4)
+
+
 def encode_image_bytes(full_path: Path, crop_top_pct: Optional[float] = None) -> tuple[bytes, str]:
     """Load an image, optionally applying a top-fraction height crop (e.g., 76%)."""
+    norm_pct = normalize_crop_top_pct(crop_top_pct)
     with Image.open(full_path) as im:
         rgb = im.convert("RGB")
-        if crop_top_pct is not None and 0.0 < crop_top_pct < 100.0:
-            new_h = max(1, int(round(rgb.height * (crop_top_pct / 100.0))))
+        if norm_pct is not None and norm_pct < 100.0:
+            new_h = max(1, int(round(rgb.height * (norm_pct / 100.0))))
             rgb = rgb.crop((0, 0, rgb.width, new_h))
         buf = io.BytesIO()
         rgb.save(buf, format="JPEG", quality=90)
@@ -183,8 +202,9 @@ class MediaInspector:
                 seg_points_s.extend([s_ms / 1000.0 + 0.25, max(0.2, (s_ms + e_ms) / 2000.0)])
                 seg_labels.append(f"{s_ms}-{e_ms}")
 
+        norm_crop_pct = normalize_crop_top_pct(crop_top_pct)
         seg_sig = ",".join(sorted(set(seg_labels)))
-        cache_key = MediaCache.make_key(file_hashes, crop_top_pct=crop_top_pct, segment_signature=seg_sig)
+        cache_key = MediaCache.make_key(file_hashes, crop_top_pct=norm_crop_pct, segment_signature=seg_sig)
         if use_cache:
             cached = self.cache.get(cache_key)
             if cached is not None:
@@ -217,10 +237,10 @@ class MediaInspector:
                 )
         else:
             for idx, fp in enumerate(full_paths, start=1):
-                raw_bytes, mime = encode_image_bytes(fp, crop_top_pct=crop_top_pct)
+                raw_bytes, mime = encode_image_bytes(fp, crop_top_pct=norm_crop_pct)
                 label = f"Image {idx} of {len(full_paths)}"
-                if crop_top_pct is not None:
-                    label += f" (cropped to top {crop_top_pct:.0f}% of height)"
+                if norm_crop_pct is not None:
+                    label += f" (cropped to top {norm_crop_pct:.0f}% of height)"
                 attachments.append(
                     {
                         "label": label,
@@ -235,7 +255,7 @@ class MediaInspector:
             media_type=self._classify_media_type(tech_meta),
             technical_metadata=tech_meta,
             attachments=attachments,
-            crop_top_pct=crop_top_pct,
+            crop_top_pct=norm_crop_pct,
             video_segments=video_segments or [],
         )
         if use_cache:

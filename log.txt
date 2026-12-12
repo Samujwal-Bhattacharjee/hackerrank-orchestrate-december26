@@ -150,3 +150,48 @@ Branch: main
 Worktree: main
 Files changed: code/agent/constraint_extractor.py, code/agent/planner.py, code/agent/verifier.py, code/evaluation/main.py, code/tests/test_optimizer_verifier_agent.py, log.txt.
 Open questions: Stopped before running the 500 scored cases pending user confirmation.
+## [2026-12-12T21:46:04+05:30] Milestone 7: 12-case scored data pilot, independent audit, and telemetry check
+
+User Prompt:
+MILESTONE 7 - SCORED DATA PILOT: Select 12 representative scored requests covering all required objectives, constraints, pending/partial states, full-budget reservations, capacity limits, A/B tests, creative/media restrictions, and difficult NL instructions (without hardcoding IDs in production code). Run them live via code/main.py --case-id to code/evaluation/scored_pilot_12.csv (workers=2), preserve checkpoint and usage telemetry, independently evaluate all 12 cases (without weakening the 500-case official evaluator), produce code/evaluation/scored_pilot_report.md, review API usage/rate limits/retries, append this turn to log.txt, report findings, and stop without running the remaining 488 scored requests.
+
+Agent Response Summary:
+Programmatically selected 12 representative scored requests across 12 distinct campaigns (case_36, case_50, case_52, case_54, case_58, case_59, case_62, case_71, case_81, case_99, case_189, case_642), added lightweight rate-limit and retry event telemetry in code/agent/reasoning.py and code/main.py, verified 19/19 unit tests passed inside .venv, and executed the live 12-case pilot (workers=2, 2m22s). Preserved code/evaluation/scored_pilot_12.csv, traces_scored.jsonl, traces_scored.checkpoint.jsonl, usage_scored.json, and usage_scored.checkpoint.json. Automated per-case evaluation (evaluate_single_case) scored 12/12 PASS (40 total API calls: 29 gemini-3.1-flash-lite + 11 gemini-3-flash-preview; 195,390 input / 13,663 output / 209,053 total tokens; estimated cost $0.054458; 0 rate-limit errors, 0 transient retries, 0 repairs). Strict independent manual audit across all 11 Task 3 criteria confirmed 9 PASS cleanly (case_36, case_50, case_58, case_59, case_62, case_71, case_81, case_99, case_189; minor narrative/citation notes on case_58, case_62, case_99) and identified 3 actionable pre-500 code gaps: case_54 indivisible single-block optimizer split on max_confirmed_outcomes, case_642 missing NL worst-case boundary override on pending cohort (2.0% <= 2.0%), and case_52 fractional crop_top_pct=0.76 scaling bug (cropping 99.2% height internally). Documented all verdicts and findings in code/evaluation/scored_pilot_report.md and stopped before launching the remaining 488 scored cases.
+
+Actions:
+- Inspected dataset/marketing_requests.csv and the 8 SQLite databases inside .venv to select 12 representative scored requests without modifying production logic.
+- Added transient retry and rate-limit event telemetry to UsageTracker in code/agent/reasoning.py and code/main.py; verified 19/19 pytest passes.
+- Ran live 12-case scored pilot (code/main.py --split scored --output code/evaluation/scored_pilot_12.csv --workers 2 --case-id ...), preserving checkpoints and usage_scored.json.
+- Ran evaluate_single_case plus full DB/multimodal/NL verification across all 12 cases and wrote code/evaluation/scored_pilot_report.md.
+- Verified official evaluate_csv 500-case guard remains untouched and confirmed 19/19 unit tests still pass.
+- Appended this entry to log.txt (UTF-8, LF).
+
+Context:
+tool=Antigravity
+model=gemini-3.1-flash-lite (29 calls) and gemini-3-flash-preview (11 calls) in Python pipeline; host IDE model=Antigravity runtime (note: exact host model identifier not exposed in workspace metadata)
+Branch: main
+Worktree: main
+Files changed: code/agent/reasoning.py, code/main.py, code/evaluation/scored_pilot_12.csv, code/evaluation/scored_pilot_report.md, log.txt (plus untracked/ignored runtime traces_scored*.jsonl and usage_scored*.json telemetry files).
+Open questions: Whether to fix the 3 discovered pre-500 code gaps (case_54 indivisible non-net_value blocks, case_642 worst-case pending cohort override, case_52 fractional crop_top_pct normalization) and rerun affected pilot cases before launching all 500 scored requests.
+## [2026-12-12T23:23:21+05:30] Milestone 8: Fix crop normalization, indivisible blocks, pending worst-case bounds, evaluator independence, and pilot nuances
+
+User Prompt:
+MILESTONE 8 - FIX THREE CRITICAL SCORED-DATA FAILURES: Fix fractional crop_top_pct (case_52), extend indivisible full-budget/block reservations across cost_per_outcome, max_confirmed_outcomes, and net_value (case_54), support explicitly authorized pending worst-case bounds for <= and >= (case_642) without relaxing ordinary pending checks, make evaluate_single_case independent of mistaken trace constraints, address case_58/62/99 pilot nuances without hardcoding IDs, add regression tests inside .venv, archive pilot v1 before overwriting runtime files, re-run 52/54/642 and the full 12-case pilot, update scored_pilot_report.md, append to log.txt, and stop before running all 500 scored requests.
+
+Agent Response Summary:
+Archived Pilot v1 artifacts into code/evaluation/pilot_v1_backup/ before any overwrite. Implemented normalize_crop_top_pct in code/multimodal/media_inspector.py and CropRestriction validator in code/agent/constraint_extractor.py; generalized project_reservation_block, parse_indivisible_reservations, and optimize_allocations across cost_per_outcome, max_confirmed_outcomes, and net_value (stripping spurious LLM reservation flags on ordinary caps); implemented evaluate_pending_worst_case and parse_worst_case_pending_authorization supporting both <= and >= with mathematical consistency guards; strengthened verifier.py and evaluate_single_case for independent verification and case_58/62/99 nuances; pruned stale crop=0.76 cache key; added regression tests (23/23 passed in .venv). Targeted live re-run of 52/54/642 (scored_fix_3.csv, archived to pilot_v2_fix3/) achieved 3/3 PASS. Final clean 12-case live run (scored_pilot_12.csv, workers=2, 3m22s, 39 calls on gemini-3.1-flash-lite after 1 gemini-3-flash-preview 429 quota failover, 211,032 input / 24,835 output / 235,867 total tokens, estimated cost $0.031037) achieved 11/12 automated PASS (case_52, case_54, case_642, case_62, case_81, case_99, case_189, case_36, case_50, case_59, case_71 all PASS) and 1 FAIL (case_58: allocation/cutoff/unconfounded-pending wording correct, but flash-lite dropped creative_recommendations and proposed comparison on repair_2), with 12/12 allocations matching signed evidence. Wrote code/evaluation/scored_pilot_report.md and stopped before launching the remaining 488 cases.
+
+Actions:
+- Preserved Pilot v1 files in code/evaluation/pilot_v1_backup/ and later preserved 3-case check in code/evaluation/pilot_v2_fix3/.
+- Modified .gitignore, code/multimodal/media_inspector.py, code/data/metrics.py, code/agent/constraint_extractor.py, code/agent/allocation_optimizer.py, code/agent/planner.py, code/agent/verifier.py, code/prompts/system_prompt.md, code/evaluation/main.py, and code/tests/test_optimizer_verifier_agent.py.
+- Pruned stale crop=0.76 entry from code/multimodal/creative_cache.json and ran full pytest suite inside .venv (23/23 passed).
+- Executed live 3-case re-run (52, 54, 642 -> 3/3 PASS) and full 12-case re-run (11/12 automated PASS, 12/12 optimal allocations) and updated code/evaluation/scored_pilot_report.md.
+- Appended this entry to log.txt (UTF-8, LF).
+
+Context:
+tool=Antigravity
+model=gemini-3.1-flash-lite (39 calls in final 12-case pilot after 1 gemini-3-flash-preview 429 quota failover; 8 flash-lite + 2 flash-preview calls in 3-case re-run)
+Branch: main
+Worktree: main
+Files changed: .gitignore, code/multimodal/media_inspector.py, code/data/metrics.py, code/agent/constraint_extractor.py, code/agent/allocation_optimizer.py, code/agent/planner.py, code/agent/verifier.py, code/prompts/system_prompt.md, code/evaluation/main.py, code/tests/test_optimizer_verifier_agent.py, code/evaluation/scored_pilot_12.csv, code/evaluation/scored_pilot_report.md, log.txt (plus Pilot v1/v2 backup dirs and ignored telemetry files).
+Open questions: Whether to strengthen repair field-retention and funnel-vs-outcome citation verification (or refresh/upgrade Gemini quota for gemini-3-flash-preview) before launching the remaining 488 scored requests.
